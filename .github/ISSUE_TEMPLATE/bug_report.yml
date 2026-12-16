@@ -1,0 +1,29 @@
+name: Bug report
+description: Something produced a wrong, misleading or broken report
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not attach files that contain private data. Describe the file instead (type, size, what is special about it).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what the report or the app did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The file
+      description: Type, size and anything unusual (encoding, encryption, truncation). A small file that reproduces it is ideal.
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: Firefox 150, Chrome 140, Safari 19 ...
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce

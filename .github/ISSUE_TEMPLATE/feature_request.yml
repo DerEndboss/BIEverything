@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest a file type, a chart or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see
+      description: Name the file type or the situation first, then the result you would want.
+    validations:
+      required: true
+  - type: textarea
+    id: measured
+    attributes:
+      label: What can be measured
+      description: Reports only show measured facts. Which facts of the file would the feature be based on?
