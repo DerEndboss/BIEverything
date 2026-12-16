@@ -2,9 +2,24 @@ import { useRef } from "react";
 import Wordmark from "./Wordmark.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 import HeroPlate from "./HeroPlate.jsx";
+import LangSelect from "./LangSelect.jsx";
 import { SAMPLES } from "../core/samples.js";
+import { msg, tr } from "../i18n/core.js";
 
-const FORMATS = "CSV · Excel · PDF · images · audio · video · ZIP · anything";
+const FORMATS = msg("CSV · Excel · PDF · images · audio · video · ZIP · anything");
+
+/** The second headline line is one translatable sentence; <em> marks the accented words wherever they fall in it. */
+function accented(text) {
+  const parts = text.split(/<\/?em>/);
+  if (parts.length !== 3) return text;
+  return (
+    <>
+      {parts[0]}
+      <em>{parts[1]}</em>
+      {parts[2]}
+    </>
+  );
+}
 
 export default function Landing({ dragging, theme, onTheme, onPick, onSample }) {
   const fileInput = useRef(null);
@@ -19,7 +34,10 @@ export default function Landing({ dragging, theme, onTheme, onPick, onSample }) 
     <div className="landing" data-dragging={dragging ? "true" : "false"}>
       <header className="landing-bar">
         <Wordmark />
-        <ThemeToggle theme={theme} onChange={onTheme} />
+        <div className="bar-tools">
+          <LangSelect />
+          <ThemeToggle theme={theme} onChange={onTheme} />
+        </div>
       </header>
 
       <main className="landing-main">
@@ -30,33 +48,33 @@ export default function Landing({ dragging, theme, onTheme, onPick, onSample }) 
           <i className="corner corner-br" aria-hidden="true" />
           <HeroPlate />
           <div className="zone-copy">
-            <p className="zone-label">{dragging ? "Release to analyse" : "Any file. Any size. Nothing uploaded."}</p>
+            <p className="zone-label">{dragging ? tr("Release to analyse") : tr("Any file. Any size. Nothing uploaded.")}</p>
             <h1 id="hero-title" className="hero">
-              <span className="hero-line">Drop anything.</span>
-              <span className="hero-line hero-dim">Get a <em>dashboard.</em></span>
+              <span className="hero-line">{tr("Drop anything.")}</span>
+              <span className="hero-line hero-dim">{accented(tr("Get a <em>dashboard.</em>"))}</span>
             </h1>
             <div className="zone-actions">
               <button type="button" className="primary" onClick={() => fileInput.current.click()} data-focus-target="choose">
-                Choose a file
+                {tr("Choose a file")}
               </button>
               <button type="button" className="quiet" onClick={() => folderInput.current.click()}>
-                or a folder
+                {tr("or a folder")}
               </button>
-              <span className="hint">or paste with Ctrl+V</span>
+              <span className="hint">{tr("or paste with Ctrl+V")}</span>
             </div>
           </div>
-          <input ref={fileInput} type="file" multiple hidden onChange={picked} aria-label="Choose files to analyse" />
-          <input ref={folderInput} type="file" webkitdirectory="" directory="" multiple hidden onChange={picked} aria-label="Choose a folder to analyse" />
+          <input ref={fileInput} type="file" multiple hidden onChange={picked} aria-label={tr("Choose files to analyse")} />
+          <input ref={folderInput} type="file" webkitdirectory="" directory="" multiple hidden onChange={picked} aria-label={tr("Choose a folder to analyse")} />
         </section>
 
-        <nav className="samples" aria-label="Sample files">
-          <span className="samples-label">No file at hand? Try one</span>
+        <nav className="samples" aria-label={tr("Sample files")}>
+          <span className="samples-label">{tr("No file at hand? Try one")}</span>
           <ul>
             {SAMPLES.map((s) => (
               <li key={s.id}>
                 <button type="button" className="sample" onClick={() => onSample(s.id)}>
                   <span className="sample-name">{s.name}</span>
-                  <span className="sample-hint">{s.hint}</span>
+                  <span className="sample-hint">{tr(s.hint)}</span>
                 </button>
               </li>
             ))}
@@ -65,9 +83,9 @@ export default function Landing({ dragging, theme, onTheme, onPick, onSample }) 
       </main>
 
       <footer className="landing-foot">
-        <p>Everything runs in this tab. No upload, no account, no tracking.</p>
-        <a className="foot-home" href="https://pixel-cursor.com">A PixelCursor app</a>
-        <p className="formats">{FORMATS}</p>
+        <p>{tr("Everything runs in this tab. No upload, no account, no tracking.")}</p>
+        <a className="foot-home" href="https://pixel-cursor.com">{tr("A PixelCursor app")}</a>
+        <p className="formats">{tr(FORMATS)}</p>
       </footer>
     </div>
   );

@@ -1,5 +1,7 @@
 // Tokenizing, stop words (English + German), language guess and word frequency.
 
+import { tr } from "../../i18n/core.js";
+
 const EN = `a about above after again against all also am an and any are as at be because been before being below between both but by
 can cannot could did do does doing down during each few for from further had has have having he her here hers herself him himself his how
 i if in into is it its itself just let me more most my myself no nor not now of off on once only or other our ours ourselves out over own
@@ -70,8 +72,8 @@ export function guessLanguage(stopFreq, total, umlauts = 0) {
   const enShare = en / total;
   const deShare = (de + umlauts * 0.5) / total;
   if (Math.max(enShare, deShare) < 0.06) return null;
-  if (enShare >= deShare * 1.25) return { code: "en", label: "English", share: enShare };
-  if (deShare >= enShare * 1.25) return { code: "de", label: "German", share: deShare };
+  if (enShare >= deShare * 1.25) return { code: "en", label: tr("English"), share: enShare };
+  if (deShare >= enShare * 1.25) return { code: "de", label: tr("German"), share: deShare };
   return null;
 }
 

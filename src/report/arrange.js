@@ -2,6 +2,7 @@
 // sections out of the first screen, and the 12-column rows packed so no row ends in a hole.
 // The arranged profile is the one that is embedded, so every `data-sp` index still points at its own section.
 import { spanOf } from "./sections.js";
+import { tr } from "../i18n/core.js";
 
 const HERO_TYPES = ["line", "histogram", "treemap"];
 const FIXED = new Set(["kpis", "table", "callout"]);
@@ -36,7 +37,7 @@ const gaugeValue = (s) => (s.type === "gauge" && Number.isFinite(Number(s.value)
 
 /** Where the low-priority sections of tab `ti` go: a Quality tab when there is one, else the end of their own tab. */
 function lowTarget(tabs, ti) {
-  const q = tabs.findIndex((t, i) => i !== ti && (QUALITY_TAB.test(t.id) || QUALITY_TAB.test(t.title)));
+  const q = tabs.findIndex((t, i) => i !== ti && (QUALITY_TAB.test(t.id) || QUALITY_TAB.test(t.title) || t.title === tr("Quality")));
   return q >= 0 ? q : ti;
 }
 

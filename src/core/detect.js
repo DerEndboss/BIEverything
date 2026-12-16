@@ -10,8 +10,15 @@
 //   source      'magic' | 'extension' | 'content' | 'empty'
 // Recommended head size: 8192 bytes or more (tar needs 262, zip classification profits from more).
 
+import { msg, tr } from "../i18n/core.js";
+
 const bytesOf = (...codes) => codes;
 const ascii = (s) => Array.from(s, (c) => c.charCodeAt(0));
+
+/** A label with holes: kept as template + values until finish() words it in the current language. */
+function named(info, labelKey, labelVars) {
+  return { ...info, labelKey, labelVars };
+}
 
 function make(kind, mime, label, detectedExt, family) {
   return { kind, mime, label, detectedExt, family: family || detectedExt };
@@ -25,48 +32,48 @@ const bin = (mime, label, ext, family) => make("binary", mime, label, ext, famil
 
 /** Signature table: { sig, off, info }. Checked in order, first hit wins. */
 const SIGNATURES = [
-  { sig: ascii("%PDF-"), off: 0, info: make("pdf", "application/pdf", "PDF document", "pdf") },
-  { sig: bytesOf(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), off: 0, info: img("image/png", "PNG image", "png") },
-  { sig: bytesOf(0xff, 0xd8, 0xff), off: 0, info: img("image/jpeg", "JPEG image", "jpg", "jpeg") },
-  { sig: ascii("GIF87a"), off: 0, info: img("image/gif", "GIF image", "gif") },
-  { sig: ascii("GIF89a"), off: 0, info: img("image/gif", "GIF image", "gif") },
-  { sig: ascii("8BPS"), off: 0, info: img("image/vnd.adobe.photoshop", "Photoshop document", "psd") },
-  { sig: bytesOf(0x49, 0x49, 0x2a, 0x00), off: 0, info: img("image/tiff", "TIFF image", "tiff") },
-  { sig: bytesOf(0x4d, 0x4d, 0x00, 0x2a), off: 0, info: img("image/tiff", "TIFF image", "tiff") },
-  { sig: ascii("DDS "), off: 0, info: img("image/vnd.ms-dds", "DirectDraw surface texture", "dds") },
-  { sig: bytesOf(0xff, 0x0a), off: 0, info: img("image/jxl", "JPEG XL image", "jxl") },
-  { sig: bytesOf(0x00, 0x00, 0x00, 0x0c, 0x4a, 0x58, 0x4c, 0x20), off: 0, info: img("image/jxl", "JPEG XL image", "jxl") },
-  { sig: bytesOf(0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20), off: 0, info: img("image/jp2", "JPEG 2000 image", "jp2") },
-  { sig: bytesOf(0x00, 0x00, 0x02, 0x00), off: 0, info: img("image/x-icon", "Windows cursor", "cur", "ico") },
-  { sig: ascii("fLaC"), off: 0, info: aud("audio/flac", "FLAC audio", "flac") },
-  { sig: ascii("MThd"), off: 0, info: aud("audio/midi", "MIDI sequence", "mid", "midi") },
-  { sig: ascii("#!AMR"), off: 0, info: aud("audio/amr", "AMR audio", "amr") },
-  { sig: bytesOf(0x46, 0x4c, 0x56, 0x01), off: 0, info: vid("video/x-flv", "Flash video", "flv") },
-  { sig: bytesOf(0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11), off: 0, info: vid("video/x-ms-asf", "Windows Media (ASF)", "wmv", "asf") },
-  { sig: ascii("PK\x05\x06"), off: 0, info: arc("application/zip", "ZIP archive (empty)", "zip") },
-  { sig: bytesOf(0x1f, 0x8b), off: 0, info: arc("application/gzip", "GZIP compressed data", "gz") },
-  { sig: ascii("BZh"), off: 0, check: (h) => h[3] >= 0x31 && h[3] <= 0x39, info: arc("application/x-bzip2", "BZIP2 compressed data", "bz2") },
-  { sig: bytesOf(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00), off: 0, info: arc("application/x-xz", "XZ compressed data", "xz") },
-  { sig: bytesOf(0x28, 0xb5, 0x2f, 0xfd), off: 0, info: arc("application/zstd", "Zstandard compressed data", "zst") },
-  { sig: bytesOf(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c), off: 0, info: arc("application/x-7z-compressed", "7-Zip archive", "7z") },
-  { sig: ascii("Rar!\x1a\x07"), off: 0, info: arc("application/vnd.rar", "RAR archive", "rar") },
-  { sig: ascii("MSCF"), off: 0, info: arc("application/vnd.ms-cab-compressed", "Cabinet archive", "cab") },
-  { sig: ascii("!<arch>\n"), off: 0, info: arc("application/x-archive", "Unix ar archive", "a", "ar") },
-  { sig: ascii("ustar"), off: 257, info: arc("application/x-tar", "TAR archive", "tar") },
-  { sig: bytesOf(0x7f, 0x45, 0x4c, 0x46), off: 0, info: bin("application/x-elf", "ELF executable", "elf") },
-  { sig: bytesOf(0x00, 0x61, 0x73, 0x6d), off: 0, info: bin("application/wasm", "WebAssembly module", "wasm") },
-  { sig: ascii("SQLite format 3\0"), off: 0, info: bin("application/vnd.sqlite3", "SQLite database", "sqlite") },
-  { sig: bytesOf(0xfe, 0xed, 0xfa, 0xce), off: 0, info: bin("application/x-mach-binary", "Mach-O binary (32-bit)", "macho") },
-  { sig: bytesOf(0xfe, 0xed, 0xfa, 0xcf), off: 0, info: bin("application/x-mach-binary", "Mach-O binary (64-bit)", "macho") },
-  { sig: bytesOf(0xce, 0xfa, 0xed, 0xfe), off: 0, info: bin("application/x-mach-binary", "Mach-O binary (32-bit)", "macho") },
-  { sig: bytesOf(0xcf, 0xfa, 0xed, 0xfe), off: 0, info: bin("application/x-mach-binary", "Mach-O binary (64-bit)", "macho") },
-  { sig: ascii("wOFF"), off: 0, info: bin("font/woff", "WOFF web font", "woff", "font") },
-  { sig: ascii("wOF2"), off: 0, info: bin("font/woff2", "WOFF2 web font", "woff2", "font") },
-  { sig: ascii("OTTO"), off: 0, check: sfntTables, info: bin("font/otf", "OpenType font (CFF)", "otf", "font") },
-  { sig: ascii("ttcf"), off: 0, info: bin("font/collection", "TrueType font collection", "ttc", "font") },
-  { sig: ascii("true"), off: 0, check: sfntTables, info: bin("font/ttf", "TrueType font", "ttf", "font") },
-  { sig: bytesOf(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1), off: 0, info: bin("application/x-ole-storage", "Legacy Office (OLE2) document", "doc", "ole") },
-  { sig: ascii("dex\n03"), off: 0, info: bin("application/vnd.android.dex", "Android Dalvik executable", "dex") },
+  { sig: ascii("%PDF-"), off: 0, info: make("pdf", "application/pdf", msg("PDF document"), "pdf") },
+  { sig: bytesOf(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), off: 0, info: img("image/png", msg("PNG image"), "png") },
+  { sig: bytesOf(0xff, 0xd8, 0xff), off: 0, info: img("image/jpeg", msg("JPEG image"), "jpg", "jpeg") },
+  { sig: ascii("GIF87a"), off: 0, info: img("image/gif", msg("GIF image"), "gif") },
+  { sig: ascii("GIF89a"), off: 0, info: img("image/gif", msg("GIF image"), "gif") },
+  { sig: ascii("8BPS"), off: 0, info: img("image/vnd.adobe.photoshop", msg("Photoshop document"), "psd") },
+  { sig: bytesOf(0x49, 0x49, 0x2a, 0x00), off: 0, info: img("image/tiff", msg("TIFF image"), "tiff") },
+  { sig: bytesOf(0x4d, 0x4d, 0x00, 0x2a), off: 0, info: img("image/tiff", msg("TIFF image"), "tiff") },
+  { sig: ascii("DDS "), off: 0, info: img("image/vnd.ms-dds", msg("DirectDraw surface texture"), "dds") },
+  { sig: bytesOf(0xff, 0x0a), off: 0, info: img("image/jxl", msg("JPEG XL image"), "jxl") },
+  { sig: bytesOf(0x00, 0x00, 0x00, 0x0c, 0x4a, 0x58, 0x4c, 0x20), off: 0, info: img("image/jxl", msg("JPEG XL image"), "jxl") },
+  { sig: bytesOf(0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20), off: 0, info: img("image/jp2", msg("JPEG 2000 image"), "jp2") },
+  { sig: bytesOf(0x00, 0x00, 0x02, 0x00), off: 0, info: img("image/x-icon", msg("Windows cursor"), "cur", "ico") },
+  { sig: ascii("fLaC"), off: 0, info: aud("audio/flac", msg("FLAC audio"), "flac") },
+  { sig: ascii("MThd"), off: 0, info: aud("audio/midi", msg("MIDI sequence"), "mid", "midi") },
+  { sig: ascii("#!AMR"), off: 0, info: aud("audio/amr", msg("AMR audio"), "amr") },
+  { sig: bytesOf(0x46, 0x4c, 0x56, 0x01), off: 0, info: vid("video/x-flv", msg("Flash video"), "flv") },
+  { sig: bytesOf(0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11), off: 0, info: vid("video/x-ms-asf", msg("Windows Media (ASF)"), "wmv", "asf") },
+  { sig: ascii("PK\x05\x06"), off: 0, info: arc("application/zip", msg("ZIP archive (empty)"), "zip") },
+  { sig: bytesOf(0x1f, 0x8b), off: 0, info: arc("application/gzip", msg("GZIP compressed data"), "gz") },
+  { sig: ascii("BZh"), off: 0, check: (h) => h[3] >= 0x31 && h[3] <= 0x39, info: arc("application/x-bzip2", msg("BZIP2 compressed data"), "bz2") },
+  { sig: bytesOf(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00), off: 0, info: arc("application/x-xz", msg("XZ compressed data"), "xz") },
+  { sig: bytesOf(0x28, 0xb5, 0x2f, 0xfd), off: 0, info: arc("application/zstd", msg("Zstandard compressed data"), "zst") },
+  { sig: bytesOf(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c), off: 0, info: arc("application/x-7z-compressed", msg("7-Zip archive"), "7z") },
+  { sig: ascii("Rar!\x1a\x07"), off: 0, info: arc("application/vnd.rar", msg("RAR archive"), "rar") },
+  { sig: ascii("MSCF"), off: 0, info: arc("application/vnd.ms-cab-compressed", msg("Cabinet archive"), "cab") },
+  { sig: ascii("!<arch>\n"), off: 0, info: arc("application/x-archive", msg("Unix ar archive"), "a", "ar") },
+  { sig: ascii("ustar"), off: 257, info: arc("application/x-tar", msg("TAR archive"), "tar") },
+  { sig: bytesOf(0x7f, 0x45, 0x4c, 0x46), off: 0, info: bin("application/x-elf", msg("ELF executable"), "elf") },
+  { sig: bytesOf(0x00, 0x61, 0x73, 0x6d), off: 0, info: bin("application/wasm", msg("WebAssembly module"), "wasm") },
+  { sig: ascii("SQLite format 3\0"), off: 0, info: bin("application/vnd.sqlite3", msg("SQLite database"), "sqlite") },
+  { sig: bytesOf(0xfe, 0xed, 0xfa, 0xce), off: 0, info: bin("application/x-mach-binary", msg("Mach-O binary (32-bit)"), "macho") },
+  { sig: bytesOf(0xfe, 0xed, 0xfa, 0xcf), off: 0, info: bin("application/x-mach-binary", msg("Mach-O binary (64-bit)"), "macho") },
+  { sig: bytesOf(0xce, 0xfa, 0xed, 0xfe), off: 0, info: bin("application/x-mach-binary", msg("Mach-O binary (32-bit)"), "macho") },
+  { sig: bytesOf(0xcf, 0xfa, 0xed, 0xfe), off: 0, info: bin("application/x-mach-binary", msg("Mach-O binary (64-bit)"), "macho") },
+  { sig: ascii("wOFF"), off: 0, info: bin("font/woff", msg("WOFF web font"), "woff", "font") },
+  { sig: ascii("wOF2"), off: 0, info: bin("font/woff2", msg("WOFF2 web font"), "woff2", "font") },
+  { sig: ascii("OTTO"), off: 0, check: sfntTables, info: bin("font/otf", msg("OpenType font (CFF)"), "otf", "font") },
+  { sig: ascii("ttcf"), off: 0, info: bin("font/collection", msg("TrueType font collection"), "ttc", "font") },
+  { sig: ascii("true"), off: 0, check: sfntTables, info: bin("font/ttf", msg("TrueType font"), "ttf", "font") },
+  { sig: bytesOf(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1), off: 0, info: bin("application/x-ole-storage", msg("Legacy Office (OLE2) document"), "doc", "ole") },
+  { sig: ascii("dex\n03"), off: 0, info: bin("application/vnd.android.dex", msg("Android Dalvik executable"), "dex") },
 ];
 
 // ---------- content classifiers that need more than a fixed signature ----------
@@ -79,41 +86,41 @@ function sfntTables(h) {
 function detectRiff(h) {
   if (!matches(h, 0, ascii("RIFF"))) return null;
   const form = String.fromCharCode(h[8], h[9], h[10], h[11]);
-  if (form === "WEBP") return img("image/webp", "WebP image", "webp");
-  if (form === "WAVE") return aud("audio/wav", "WAV audio", "wav");
-  if (form === "AVI ") return vid("video/x-msvideo", "AVI video", "avi");
-  if (form === "ACON" || form === "CDXA") return bin("application/octet-stream", `RIFF container (${form})`, "riff");
-  return bin("application/octet-stream", `RIFF container (${form.trim() || "unknown"})`, "riff");
+  if (form === "WEBP") return img("image/webp", msg("WebP image"), "webp");
+  if (form === "WAVE") return aud("audio/wav", msg("WAV audio"), "wav");
+  if (form === "AVI ") return vid("video/x-msvideo", msg("AVI video"), "avi");
+  const info = bin("application/octet-stream", `RIFF container (${form.trim() || "unknown"})`, "riff");
+  return form.trim() ? named(info, msg("RIFF container ({form})"), { form: form.trim() }) : named(info, msg("RIFF container (unknown)"));
 }
 
-const FTYP_IMAGE = { heic: "HEIC image", heix: "HEIC image", hevc: "HEIC image", mif1: "HEIF image", msf1: "HEIF image", avif: "AVIF image", avis: "AVIF image" };
+const FTYP_IMAGE = { heic: msg("HEIC image"), heix: msg("HEIC image"), hevc: msg("HEIC image"), mif1: msg("HEIF image"), msf1: msg("HEIF image"), avif: msg("AVIF image"), avis: msg("AVIF image") };
 const FTYP_AUDIO = ["m4a ", "m4b ", "m4p ", "f4a "];
 
 function detectFtyp(h) {
   if (!matches(h, 4, ascii("ftyp"))) return null;
   const brand = String.fromCharCode(h[8], h[9], h[10], h[11]);
   if (FTYP_IMAGE[brand]) return img(brand.startsWith("av") ? "image/avif" : "image/heic", FTYP_IMAGE[brand], brand.startsWith("av") ? "avif" : "heic");
-  if (FTYP_AUDIO.includes(brand.toLowerCase())) return aud("audio/mp4", "M4A audio", "m4a");
-  if (brand === "qt  ") return vid("video/quicktime", "QuickTime video", "mov");
-  if (brand.startsWith("3g")) return vid("video/3gpp", "3GPP video", "3gp");
-  return vid("video/mp4", "MP4 video", "mp4");
+  if (FTYP_AUDIO.includes(brand.toLowerCase())) return aud("audio/mp4", msg("M4A audio"), "m4a");
+  if (brand === "qt  ") return vid("video/quicktime", msg("QuickTime video"), "mov");
+  if (brand.startsWith("3g")) return vid("video/3gpp", msg("3GPP video"), "3gp");
+  return vid("video/mp4", msg("MP4 video"), "mp4");
 }
 
 function detectEbml(h) {
   if (!matches(h, 0, bytesOf(0x1a, 0x45, 0xdf, 0xa3))) return null;
   const probe = latin1(h, 0, Math.min(h.length, 128));
-  if (probe.includes("webm")) return vid("video/webm", "WebM video", "webm");
-  return vid("video/x-matroska", "Matroska video", "mkv");
+  if (probe.includes("webm")) return vid("video/webm", msg("WebM video"), "webm");
+  return vid("video/x-matroska", msg("Matroska video"), "mkv");
 }
 
 function detectOgg(h) {
   if (!matches(h, 0, ascii("OggS"))) return null;
   const probe = latin1(h, 0, Math.min(h.length, 128));
-  if (probe.includes("OpusHead")) return aud("audio/ogg", "Ogg Opus audio", "opus", "ogg");
-  if (probe.includes("theora")) return vid("video/ogg", "Ogg Theora video", "ogv", "ogg");
-  if (probe.includes("vorbis")) return aud("audio/ogg", "Ogg Vorbis audio", "ogg");
-  if (probe.includes("FLAC")) return aud("audio/ogg", "Ogg FLAC audio", "oga", "ogg");
-  return aud("audio/ogg", "Ogg container", "ogg");
+  if (probe.includes("OpusHead")) return aud("audio/ogg", msg("Ogg Opus audio"), "opus", "ogg");
+  if (probe.includes("theora")) return vid("video/ogg", msg("Ogg Theora video"), "ogv", "ogg");
+  if (probe.includes("vorbis")) return aud("audio/ogg", msg("Ogg Vorbis audio"), "ogg");
+  if (probe.includes("FLAC")) return aud("audio/ogg", msg("Ogg FLAC audio"), "oga", "ogg");
+  return aud("audio/ogg", msg("Ogg container"), "ogg");
 }
 
 // MPEG audio bitrate tables (kbit/s) indexed [version-class][layer-1][index]; version-class 0 = MPEG1, 1 = MPEG2/2.5.
@@ -151,26 +158,26 @@ function hasFrameSync(h) {
 
 function detectFrameSync(h) {
   if (!hasFrameSync(h)) return null;
-  if (((h[1] >> 1) & 3) === 0) return (h[1] & 0xf6) === 0xf0 ? aud("audio/aac", "AAC audio (ADTS)", "aac") : null;
+  if (((h[1] >> 1) & 3) === 0) return (h[1] & 0xf6) === 0xf0 ? aud("audio/aac", msg("AAC audio (ADTS)"), "aac") : null;
   const len = mpegFrameLength(h, 0);
   const chained = len > 0 && (len + 4 > h.length || mpegFrameLength(h, len) > 0);
-  return chained ? aud("audio/mpeg", "MP3 audio", "mp3") : null;
+  return chained ? aud("audio/mpeg", msg("MP3 audio"), "mp3") : null;
 }
 
 function detectAudioFrame(h) {
-  if (matches(h, 0, ascii("ID3"))) return aud("audio/mpeg", "MP3 audio", "mp3");
+  if (matches(h, 0, ascii("ID3"))) return aud("audio/mpeg", msg("MP3 audio"), "mp3");
   const sync = detectFrameSync(h);
   if (sync) return sync;
   const aiff = matches(h, 0, ascii("FORM")) && ["AIFF", "AIFC"].includes(latin1(h, 8, 4));
-  return aiff ? aud("audio/aiff", "AIFF audio", "aiff") : null;
+  return aiff ? aud("audio/aiff", msg("AIFF audio"), "aiff") : null;
 }
 
 function detectBmpIco(h) {
   if (matches(h, 0, ascii("BM")) && h.length >= 18 && [12, 40, 52, 56, 64, 108, 124].includes(le32(h, 14))) {
-    return img("image/bmp", "BMP image", "bmp");
+    return img("image/bmp", msg("BMP image"), "bmp");
   }
   if (matches(h, 0, bytesOf(0, 0, 1, 0)) && h.length >= 6 && le16(h, 4) > 0 && le16(h, 4) < 256) {
-    return img("image/x-icon", "Windows icon", "ico");
+    return img("image/x-icon", msg("Windows icon"), "ico");
   }
   return null;
 }
@@ -179,15 +186,15 @@ function detectPe(h) {
   if (!matches(h, 0, ascii("MZ")) || h.length < 64 || le32(h, 60) >= 1 << 24) return null;
   const pe = le32(h, 60);
   const isPe = pe > 0 && pe + 4 <= h.length && matches(h, pe, ascii("PE\0\0"));
-  return bin("application/vnd.microsoft.portable-executable", isPe ? "Windows executable (PE)" : "DOS/Windows executable (MZ)", "exe", "pe");
+  return bin("application/vnd.microsoft.portable-executable", isPe ? msg("Windows executable (PE)") : msg("DOS/Windows executable (MZ)"), "exe", "pe");
 }
 
 function detectPeOrJava(h) {
   const pe = detectPe(h);
   if (pe) return pe;
   if (!matches(h, 0, bytesOf(0xca, 0xfe, 0xba, 0xbe))) return null;
-  if (h.length >= 8 && be16(h, 6) >= 45) return bin("application/java-vm", "Java class file", "class", "java-class");
-  return bin("application/x-mach-binary", "Mach-O universal binary", "macho");
+  if (h.length >= 8 && be16(h, 6) >= 45) return bin("application/java-vm", msg("Java class file"), "class", "java-class");
+  return bin("application/x-mach-binary", msg("Mach-O universal binary"), "macho");
 }
 
 const ZIP_ENTRY_NAME_LIMIT = 400;
@@ -216,16 +223,16 @@ function nextLocalHeader(h, from) {
 }
 
 const OFFICE_FAMILIES = [
-  ["word/", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Word document (DOCX)", "archive"],
-  ["xl/", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Excel workbook (XLSX)", "tabular"],
-  ["ppt/", "pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "PowerPoint deck (PPTX)", "archive"],
+  ["word/", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", msg("Word document (DOCX)"), "archive"],
+  ["xl/", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", msg("Excel workbook (XLSX)"), "tabular"],
+  ["ppt/", "pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", msg("PowerPoint deck (PPTX)"), "archive"],
 ];
 
 const OPEN_DOC = {
-  "application/vnd.oasis.opendocument.text": ["odt", "OpenDocument text (ODT)"],
-  "application/vnd.oasis.opendocument.spreadsheet": ["ods", "OpenDocument spreadsheet (ODS)"],
-  "application/vnd.oasis.opendocument.presentation": ["odp", "OpenDocument presentation (ODP)"],
-  "application/epub+zip": ["epub", "EPUB e-book"],
+  "application/vnd.oasis.opendocument.text": ["odt", msg("OpenDocument text (ODT)")],
+  "application/vnd.oasis.opendocument.spreadsheet": ["ods", msg("OpenDocument spreadsheet (ODS)")],
+  "application/vnd.oasis.opendocument.presentation": ["odp", msg("OpenDocument presentation (ODP)")],
+  "application/epub+zip": ["epub", msg("EPUB e-book")],
 };
 
 function fromMimetypeEntry(h, names) {
@@ -248,11 +255,11 @@ function classifyZip(h, name) {
     || (fileExt in ZIP_EXT && names.some((n) => n === "[Content_Types].xml") ? OFFICE_FAMILIES[ZIP_EXT[fileExt]] : null);
   if (hit) return make(hit[4], hit[2], hit[3], hit[1]);
   if (names.some((n) => n.startsWith("META-INF/MANIFEST.MF") || n.endsWith(".class"))) {
-    return arc("application/java-archive", "Java archive (JAR)", "jar");
+    return arc("application/java-archive", msg("Java archive (JAR)"), "jar");
   }
-  if (names.includes("AndroidManifest.xml")) return arc("application/vnd.android.package-archive", "Android package (APK)", "apk");
-  if (fileExt === "epub" && names[0] === "mimetype") return arc("application/epub+zip", "EPUB e-book", "epub");
-  return arc("application/zip", "ZIP archive", "zip");
+  if (names.includes("AndroidManifest.xml")) return arc("application/vnd.android.package-archive", msg("Android package (APK)"), "apk");
+  if (fileExt === "epub" && names[0] === "mimetype") return arc("application/epub+zip", msg("EPUB e-book"), "epub");
+  return arc("application/zip", msg("ZIP archive"), "zip");
 }
 
 function detectZip(h, name) {
@@ -282,9 +289,9 @@ export function hasUtf16Name(h, text) {
 function detectOle(h, name) {
   if (!matches(h, 0, OLE_MAGIC)) return null;
   const ext = extOf(name);
-  if (hasUtf16Name(h, "EncryptedPackage")) return bin(OLE_MIME, "Password-protected Office file", OOXML_EXT.has(ext) ? ext : "xlsx", "ole-encrypted");
-  if (ext === "xls") return make("tabular", "application/vnd.ms-excel", "Excel 97-2003 workbook", "xls");
-  return bin(OLE_MIME, "Legacy Office (OLE2) document", "doc", "ole");
+  if (hasUtf16Name(h, "EncryptedPackage")) return bin(OLE_MIME, msg("Password-protected Office file"), OOXML_EXT.has(ext) ? ext : "xlsx", "ole-encrypted");
+  if (ext === "xls") return make("tabular", "application/vnd.ms-excel", msg("Excel 97-2003 workbook"), "xls");
+  return bin(OLE_MIME, msg("Legacy Office (OLE2) document"), "doc", "ole");
 }
 
 function detectMagic(h, name) {
@@ -298,7 +305,7 @@ function detectMagic(h, name) {
 
 function detectBySignature(h) {
   for (const s of SIGNATURES) if (matches(h, s.off, s.sig) && (!s.check || s.check(h))) return s.info;
-  if (isTrueTypeHead(h)) return bin("font/ttf", "TrueType font", "ttf", "font");
+  if (isTrueTypeHead(h)) return bin("font/ttf", msg("TrueType font"), "ttf", "font");
   return detectAudioFrame(h) || detectPdfLate(h);
 }
 
@@ -308,7 +315,7 @@ function isTrueTypeHead(h) {
 
 function detectPdfLate(h) {
   const probe = latin1(h, 0, Math.min(h.length, 1024));
-  return probe.includes("%PDF-") ? make("pdf", "application/pdf", "PDF document", "pdf") : null;
+  return probe.includes("%PDF-") ? make("pdf", "application/pdf", msg("PDF document"), "pdf") : null;
 }
 
 // ---------- byte helpers ----------
@@ -424,11 +431,11 @@ const TEXT_EXT = {
 };
 
 const FAMILY_MIME = {
-  csv: ["text/csv", "CSV table"], tsv: ["text/tab-separated-values", "TSV table"], ndjson: ["application/x-ndjson", "NDJSON records"],
-  json: ["application/json", "JSON"], html: ["text/html", "HTML document"], xml: ["application/xml", "XML document"],
-  markdown: ["text/markdown", "Markdown text"], plain: ["text/plain", "Plain text"], log: ["text/plain", "Log file"],
-  rtf: ["application/rtf", "Rich Text Format"], tex: ["application/x-tex", "TeX source"], yaml: ["application/yaml", "YAML"],
-  config: ["text/plain", "Configuration file"], code: ["text/plain", "Source code"], svg: ["image/svg+xml", "SVG vector image"],
+  csv: ["text/csv", msg("CSV table")], tsv: ["text/tab-separated-values", msg("TSV table")], ndjson: ["application/x-ndjson", msg("NDJSON records")],
+  json: ["application/json", "JSON"], html: ["text/html", msg("HTML document")], xml: ["application/xml", msg("XML document")],
+  markdown: ["text/markdown", msg("Markdown text")], plain: ["text/plain", msg("Plain text")], log: ["text/plain", msg("Log file")],
+  rtf: ["application/rtf", msg("Rich Text Format")], tex: ["application/x-tex", msg("TeX source")], yaml: ["application/yaml", "YAML"],
+  config: ["text/plain", msg("Configuration file")], code: ["text/plain", msg("Source code")], svg: ["image/svg+xml", msg("SVG vector image")],
 };
 
 const firstChars = (text, n = 400) => text.replace(/^\uFEFF/, "").trimStart().slice(0, n);
@@ -530,10 +537,13 @@ function textInfo(family, name, decoded, extraLang) {
   else if (family === "svg") kind = "image";
   const realFamily = family === "json-array" ? "json" : family;
   const info = make(kind, mime, label, realFamily === "plain" ? "txt" : realFamily, realFamily);
-  if (family === "json-array") Object.assign(info, { label: "JSON array of records", detectedExt: "json" });
+  if (family === "json-array") Object.assign(info, { label: msg("JSON array of records"), detectedExt: "json" });
   if (decoded) info.encoding = decoded.encoding;
-  if (extraLang) { info.lang = extraLang; info.label = `${extraLang} source code`; }
-  return info;
+  return extraLang ? sourceLabel(Object.assign(info, { lang: extraLang })) : info;
+}
+
+function sourceLabel(info) {
+  return named(Object.assign(info, { label: `${info.lang} source code` }), msg("{lang} source code"), { lang: info.lang });
 }
 
 function classifyByExtensionAndContent(name, decoded, truncated) {
@@ -546,8 +556,7 @@ function classifyByExtensionAndContent(name, decoded, truncated) {
   const family = contentFamily(text, truncated);
   const info = textInfo(family, name, decoded);
   if (family === "code") info.lang = guessLang(text);
-  if (info.lang) info.label = `${info.lang} source code`;
-  return info;
+  return info.lang ? sourceLabel(info) : info;
 }
 
 function fromMappedExt(family, text, truncated, name, decoded) {
@@ -576,14 +585,14 @@ function guessLang(text) {
 // ---------- extension-only fallback (no head bytes available) ----------
 
 const EXT_ONLY = {
-  png: img("image/png", "PNG image", "png"), jpg: img("image/jpeg", "JPEG image", "jpg", "jpeg"), jpeg: img("image/jpeg", "JPEG image", "jpg", "jpeg"),
-  gif: img("image/gif", "GIF image", "gif"), webp: img("image/webp", "WebP image", "webp"), bmp: img("image/bmp", "BMP image", "bmp"),
-  svg: img("image/svg+xml", "SVG vector image", "svg"), avif: img("image/avif", "AVIF image", "avif"),
-  mp3: aud("audio/mpeg", "MP3 audio", "mp3"), wav: aud("audio/wav", "WAV audio", "wav"), flac: aud("audio/flac", "FLAC audio", "flac"),
-  ogg: aud("audio/ogg", "Ogg audio", "ogg"), m4a: aud("audio/mp4", "M4A audio", "m4a"), opus: aud("audio/ogg", "Opus audio", "opus", "ogg"),
-  mp4: vid("video/mp4", "MP4 video", "mp4"), mov: vid("video/quicktime", "QuickTime video", "mov"), webm: vid("video/webm", "WebM video", "webm"),
-  mkv: vid("video/x-matroska", "Matroska video", "mkv"), avi: vid("video/x-msvideo", "AVI video", "avi"),
-  pdf: make("pdf", "application/pdf", "PDF document", "pdf"), zip: arc("application/zip", "ZIP archive", "zip"),
+  png: img("image/png", msg("PNG image"), "png"), jpg: img("image/jpeg", msg("JPEG image"), "jpg", "jpeg"), jpeg: img("image/jpeg", msg("JPEG image"), "jpg", "jpeg"),
+  gif: img("image/gif", msg("GIF image"), "gif"), webp: img("image/webp", msg("WebP image"), "webp"), bmp: img("image/bmp", msg("BMP image"), "bmp"),
+  svg: img("image/svg+xml", msg("SVG vector image"), "svg"), avif: img("image/avif", msg("AVIF image"), "avif"),
+  mp3: aud("audio/mpeg", msg("MP3 audio"), "mp3"), wav: aud("audio/wav", msg("WAV audio"), "wav"), flac: aud("audio/flac", msg("FLAC audio"), "flac"),
+  ogg: aud("audio/ogg", msg("Ogg audio"), "ogg"), m4a: aud("audio/mp4", msg("M4A audio"), "m4a"), opus: aud("audio/ogg", msg("Opus audio"), "opus", "ogg"),
+  mp4: vid("video/mp4", msg("MP4 video"), "mp4"), mov: vid("video/quicktime", msg("QuickTime video"), "mov"), webm: vid("video/webm", msg("WebM video"), "webm"),
+  mkv: vid("video/x-matroska", msg("Matroska video"), "mkv"), avi: vid("video/x-msvideo", msg("AVI video"), "avi"),
+  pdf: make("pdf", "application/pdf", msg("PDF document"), "pdf"), zip: arc("application/zip", msg("ZIP archive"), "zip"),
   xlsx: make("tabular", OFFICE_FAMILIES[1][2], OFFICE_FAMILIES[1][3], "xlsx"),
   docx: arc(OFFICE_FAMILIES[0][2], OFFICE_FAMILIES[0][3], "docx"), pptx: arc(OFFICE_FAMILIES[2][2], OFFICE_FAMILIES[2][3], "pptx"),
 };
@@ -595,14 +604,18 @@ function fromExtensionOnly(name, mimeHint) {
     const family = CODE_LANG[ext] ? "code" : TEXT_EXT[ext][0];
     return textInfo(family, name, null, CODE_LANG[ext]);
   }
-  return { ...bin(mimeHint || "application/octet-stream", ext ? `${ext.toUpperCase()} file` : "Unknown file", ext || "bin", "unknown") };
+  if (!ext) return bin(mimeHint || "application/octet-stream", msg("Unknown file"), "bin", "unknown");
+  return named(bin(mimeHint || "application/octet-stream", `${ext.toUpperCase()} file`, ext, "unknown"), msg("{ext} file"), { ext: ext.toUpperCase() });
 }
 
 // ---------- public API ----------
 
 function finish(info, name, source, size, mimeHint) {
   const ext = extOf(name);
-  const out = { ...info, ext, source };
+  const { labelKey, labelVars, ...rest } = info;
+  const out = { ...rest, ext, source, label: tr(labelKey || info.label, labelVars) };
+  // readers that match on the wording of the type use the English label
+  if (out.label !== info.label) out.labelEn = info.label;
   if (!out.mime) out.mime = mimeHint || "application/octet-stream";
   if (source === "magic" && size > 0) out.mismatch = isMismatch(ext, info);
   return out;
@@ -628,7 +641,7 @@ export function detectKind(file, head) {
   const bytes = toBytes(head);
   const size = sizeOf(file, bytes);
   if (size === 0 && !bytes) {
-    const empty = { kind: "empty", mime: mimeHint || "application/octet-stream", label: "Empty file", detectedExt: "", family: "empty" };
+    const empty = { kind: "empty", mime: mimeHint || "application/octet-stream", label: msg("Empty file"), detectedExt: "", family: "empty" };
     return finish(empty, name, "empty", 0, mimeHint);
   }
   if (!bytes) return finish(fromExtensionOnly(name, mimeHint), name, "extension", size, mimeHint);
@@ -660,5 +673,6 @@ function binaryFallback(name, mimeHint) {
   const known = EXT_ONLY[ext];
   // A known extension on unrecognised binary bytes: believe the name only for opaque media (e.g. headerless audio).
   if (known && (known.kind === "audio" || known.kind === "video")) return { ...known };
-  return bin(mimeHint || "application/octet-stream", ext ? `Binary data (.${ext})` : "Binary data", ext || "bin", "unknown");
+  if (!ext) return bin(mimeHint || "application/octet-stream", msg("Binary data"), "bin", "unknown");
+  return named(bin(mimeHint || "application/octet-stream", `Binary data (.${ext})`, ext, "unknown"), msg("Binary data (.{ext})"), { ext });
 }

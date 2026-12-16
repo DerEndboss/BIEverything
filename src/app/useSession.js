@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import { analyzeFiles, isAbort } from "../core/analyze.js";
 import { buildReport } from "./report.js";
 import { mergeCounters } from "./counters.js";
+import { tr } from "../i18n/core.js";
 
 const MIN_THEATRE_MS = 1100;
 const HANDOFF_MS = 780; // the byte stream condenses into the ribbon, then the report takes over
@@ -75,12 +76,12 @@ export function useSession(theme) {
     try {
       const raw = await analyzeFiles(files, { signal: controller.signal, onProgress, skipped });
       flush();
-      dispatch({ type: "progress", fraction: 0.99, message: "Drawing the dashboard", counters: {}, stage: "build" });
+      dispatch({ type: "progress", fraction: 0.99, message: tr("Drawing the dashboard"), counters: {}, stage: "build" });
       const { html, profile } = await buildReport(raw, c.theme, files[0]);
       await sleep(Math.max(0, MIN_THEATRE_MS - (performance.now() - t0)));
       if (controller.signal.aborted) return;
       if (!prefersReducedMotion()) {
-        dispatch({ type: "progress", fraction: 1, message: "Done", counters: {}, stage: "done" });
+        dispatch({ type: "progress", fraction: 1, message: tr("Done"), counters: {}, stage: "done" });
         await sleep(HANDOFF_MS);
       }
       if (!controller.signal.aborted) dispatch({ type: "done", profile, html });

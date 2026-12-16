@@ -11,6 +11,10 @@ import { themeCss } from "./theme.js";
 import { fontCss } from "./fonts.js";
 import { clientScript } from "./client/bundle.js";
 import css from "./report.css?raw";
+import { getLang, tr } from "../i18n/core.js";
+
+/** Value of <html lang>: the language the report is worded in. */
+const htmlLang = () => (getLang() === "zh" ? "zh-CN" : getLang());
 
 const MAX_EMBED_ROWS = 5000;
 
@@ -35,7 +39,7 @@ function normalizeTabs(raw) {
     .filter((t) => t && typeof t === "object")
     .map((t, i) => ({
       id: String(t.id ?? `tab-${i + 1}`),
-      title: safeName(t.title ?? `Tab ${i + 1}`),
+      title: safeName(t.title ?? tr("Tab {n}", { n: i + 1 })),
       group: t.group ? safeName(t.group) : "",
       sections: (Array.isArray(t.sections) ? t.sections : []).filter((s) => s && typeof s === "object"),
     }));
@@ -43,7 +47,7 @@ function normalizeTabs(raw) {
 
 function normalizeFile(raw) {
   const f = raw && typeof raw === "object" ? raw : {};
-  return { name: safeName(f.name ?? "untitled"), size: toNum(f.size), mime: String(f.mime ?? ""), ext: String(f.ext ?? ""), lastModified: toNum(f.lastModified) };
+  return { name: safeName(f.name ?? tr("untitled")), size: toNum(f.size), mime: String(f.mime ?? ""), ext: String(f.ext ?? ""), lastModified: toNum(f.lastModified) };
 }
 
 /** Defensive copy of the profile: every field the renderer reads has a safe default. */
@@ -56,7 +60,7 @@ export function normalizeProfile(raw) {
     version: 1,
     file,
     kind: typeof p.kind === "string" ? p.kind : "binary",
-    title: safeName(p.title ?? file.name ?? "Untitled"),
+    title: safeName(p.title ?? file.name ?? tr("Untitled")),
     subtitle: p.subtitle ? safeName(p.subtitle) : "",
     headline: safeName(p.headline ?? p.title ?? ""),
     highlight: opt(p.highlight),
@@ -92,7 +96,7 @@ function panelHtml(tab, ti, ids, active) {
   const tabSlug = ids.tabs[ti];
   const secs = tab.sections.length
     ? tab.sections.map((s, si) => renderSection(s, { sp: `${ti}.${si}`, anchor: ids.secs[ti][si] })).join("")
-    : `<div class="sec sp-12">${emptyState("Nothing here yet", "This tab has no sections.")}</div>`;
+    : `<div class="sec sp-12">${emptyState(tr("Nothing here yet"), tr("This tab has no sections."))}</div>`;
   return `<div class="panel${active ? " on" : ""}" id="panel-${esc(tabSlug)}" role="tabpanel" aria-labelledby="tab-${esc(tabSlug)}" tabindex="-1"><h2 class="panel-h">${esc(tab.title)}</h2><div class="grid">${secs}</div></div>`;
 }
 
@@ -105,8 +109,8 @@ function buildIds(p) {
 }
 
 function footer(p) {
-  const notes = p.notes.length ? `<h2>Notes</h2><ul>${p.notes.map((n) => `<li>${esc(clip(n, 600))}</li>`).join("")}</ul>` : "";
-  return `<footer class="foot"><div class="wrap">${notes}<p class="fm">Generated locally in your browser. Nothing was uploaded.</p></div></footer>`;
+  const notes = p.notes.length ? `<h2>${esc(tr("Notes"))}</h2><ul>${p.notes.map((n) => `<li>${esc(clip(n, 600))}</li>`).join("")}</ul>` : "";
+  return `<footer class="foot"><div class="wrap">${notes}<p class="fm">${esc(tr("Generated locally in your browser. Nothing was uploaded."))}</p></div></footer>`;
 }
 
 // The report works fully offline and never talks to a network; the browser enforces that even if an escaping
@@ -118,13 +122,13 @@ const FRAMED = 'try{if(window.top!==window)document.documentElement.dataset.fram
 function documentHtml(p, opts) {
   const ids = buildIds(p);
   const { nav, single } = tabsNav(p.tabs, ids.tabs);
-  const panels = p.tabs.length ? p.tabs.map((t, i) => panelHtml(t, i, ids, i === 0)).join("") : `<div class="panel on"><div class="grid"><div class="sec sp-12">${emptyState("Nothing to show", "This report has no tabs.")}</div></div></div>`;
+  const panels = p.tabs.length ? p.tabs.map((t, i) => panelHtml(t, i, ids, i === 0)).join("") : `<div class="panel on"><div class="grid"><div class="sec sp-12">${emptyState(tr("Nothing to show"), tr("This report has no tabs."))}</div></div></div>`;
   const bar = opts.mode === "preview" ? "" : topBar(p);
   return (
-    `<!doctype html>\n<html lang="en" data-theme="${opts.theme}" data-mode="${opts.mode}"><head><meta charset="utf-8">` +
+    `<!doctype html>\n<html lang="${htmlLang()}" data-theme="${opts.theme}" data-mode="${opts.mode}"><head><meta charset="utf-8">` +
     `<meta http-equiv="Content-Security-Policy" content="${CSP}">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><meta name="robots" content="noindex">` +
-    `<meta name="generator" content="BI Everything"><link rel="icon" href="data:,"><title>${esc(clip(p.title, 120))} \u2013 BI report</title>` +
+    `<meta name="generator" content="BI Everything"><link rel="icon" href="data:,"><title>${esc(tr("{title} \u2013 BI report", { title: clip(p.title, 120) }))}</title>` +
     `<script>${FRAMED}</script><style>${fontCss()}\n${themeCss()}\n${css}</style></head><body>` +
     `<div class="wrap">${bar}${hero(p)}${insightStrip(p)}</div>${nav}${single}` +
     `<main class="wrap" id="bi-main">${panels}</main>${footer(p)}` +
@@ -133,7 +137,7 @@ function documentHtml(p, opts) {
 }
 
 function fallbackDocument(title) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title></head><body style="font:16px system-ui;margin:3rem"><h1>${esc(title)}</h1><p>This report could not be rendered.</p></body></html>`;
+  return `<!doctype html><html lang="${htmlLang()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title></head><body style="font:16px system-ui;margin:3rem"><h1>${esc(title)}</h1><p>${esc(tr("This report could not be rendered."))}</p></body></html>`;
 }
 
 /**
@@ -149,6 +153,6 @@ export function renderReport(profile, options = {}) {
   try {
     return documentHtml(normalizeProfile(profile), opts);
   } catch {
-    return fallbackDocument(profile && profile.title ? String(profile.title) : "Report");
+    return fallbackDocument(profile && profile.title ? String(profile.title) : tr("Report"));
   }
 }

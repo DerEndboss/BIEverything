@@ -3,6 +3,7 @@
 // at the exact container width: keep every top-level name unique across src/report/charts/*.js.
 import { esc, isNum, fmtAxis } from "../format.js";
 import { r1 } from "./scale.js";
+import { msg, tr } from "../../i18n/core.js";
 
 export const SLOT_COUNT = 8;
 
@@ -16,8 +17,26 @@ export function seriesVar(i) {
 const SLOT_OF = { error: 8, fatal: 8, critical: 8, severe: 8, warn: 4, warning: 4, info: 1, debug: 7, trace: 3, success: 6 };
 const CHANNEL_OF = { red: ["var(--s8)", "s8", 7], green: ["var(--s6)", "s6", 5], blue: ["var(--s1)", "s1", 0], luma: ["var(--ink2)", null, -1], luminance: ["var(--ink2)", null, -1], total: ["var(--ink2)", null, -1], "all events": ["var(--ink2)", null, -1], overall: ["var(--ink2)", null, -1] };
 
-function fixedColor(name) {
+// Parsers hand over these names already translated, so they are recognised through tr() of the English name.
+const CHANNEL_WORDS = [msg("Red"), msg("Green"), msg("Blue"), msg("Luma"), msg("Luminance"), msg("Total"), msg("All events"), msg("Overall")];
+
+/** The English key of a meaningful series name in the current language, or the name itself, in lower case. */
+function meaningKey(name) {
   const k = String(name ?? "").trim().toLowerCase();
+  const hit = CHANNEL_WORDS.find((en) => tr(en).toLowerCase() === k);
+  return hit ? hit.toLowerCase() : k;
+}
+
+/** True for the remainder bucket ("Other", "Other (4)") in English or in the current language. */
+export function isOtherName(name) {
+  const s = String(name ?? "");
+  const bucket = tr("Other ({n})", { n: "\u0000" }).split("\u0000")[0];
+  const word = tr("Other");
+  return /^other\b/i.test(s) || s === word || [bucket, `${word} (`, `${word}\uff08`].some((open) => s.startsWith(open));
+}
+
+function fixedColor(name) {
+  const k = meaningKey(name);
   if (SLOT_OF[k]) return { css: `var(--s${SLOT_OF[k]})`, key: `s${SLOT_OF[k]}`, slot: SLOT_OF[k] - 1 };
   const ch = CHANNEL_OF[k];
   return ch ? { css: ch[0], key: ch[1], slot: ch[2] } : null;
@@ -32,7 +51,7 @@ export function labelColors(names) {
   let next = 0;
   return names.map((name, i) => {
     if (fixed[i]) return { css: fixed[i].css, key: fixed[i].key };
-    const slot = /^other\b/i.test(String(name)) ? undefined : free[next++];
+    const slot = isOtherName(name) ? undefined : free[next++];
     return slot === undefined ? { css: "var(--other)", key: null } : { css: `var(--s${slot + 1})`, key: `s${slot + 1}` };
   });
 }
@@ -107,9 +126,11 @@ export function tipAttrs(t, v, key, extra) {
   return attrs({ "data-t": t, "data-v": v, "data-k": key, "data-x": extra });
 }
 
-/** Rough text width in px for the report fonts (used to budget margins and labels). */
+/** Rough text width in px for the report fonts (used to budget margins and labels). CJK glyphs are a full em wide. */
 export function textWidth(s, size = 11) {
-  return String(s ?? "").length * size * 0.58;
+  const t = String(s ?? "");
+  const wide = (t.match(/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60]/g) || []).length;
+  return (t.length + wide * 0.72) * size * 0.58;
 }
 
 export function svgOpen(w, h, label, cls = "ch") {
@@ -173,7 +194,7 @@ export function tableView(tv, cap = 500) {
   const body = rows
     .map((r) => `<tr>${r.map((c, i) => (i === 0 ? `<th scope="row">${esc(c)}</th>` : `<td>${esc(c)}</td>`)).join("")}</tr>`)
     .join("");
-  const more = tv.rows.length > cap ? `<p class="tv-n">Showing the first ${cap} of ${tv.rows.length} rows.</p>` : "";
+  const more = tv.rows.length > cap ? `<p class="tv-n">${esc(tr("Showing the first {cap} of {n} rows.", { cap, n: tv.rows.length }))}</p>` : "";
   const note = tv.note ? `<p class="tv-n">${esc(tv.note)}</p>` : "";
   return `<div class="tw"><table class="tv-t"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>${more}${note}`;
 }

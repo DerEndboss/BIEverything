@@ -2,6 +2,8 @@
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;scroll-padding-top:64px;overflow-x:clip}
 html:has(.tabs.grouped){scroll-padding-top:112px}
+@media (max-width:680px){html:has(.tabs:not(.grouped) .tl:not(.solo)){scroll-padding-top:104px}}
+@media (max-width:380px){html:has(.tabs:not(.grouped) .tl:not(.solo)){scroll-padding-top:148px}}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.55 "Hanken Grotesk",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0;padding:0}
@@ -73,6 +75,7 @@ html[data-framed] .top{display:none}
 .tl.solo{display:none}
 .tab{position:relative;display:inline-flex;flex:none;align-items:baseline;gap:8px;min-height:44px;padding:12px 14px;border:0;background:none;color:var(--ink2);font:600 .95rem/1.2 "Bricolage Grotesque","Hanken Grotesk",sans-serif;cursor:pointer;border-radius:8px;white-space:nowrap}
 .tab .tn{font:500 .75rem/1 "JetBrains Mono",monospace;color:var(--ink3);letter-spacing:.04em}
+@media (max-width:680px){.tabs:not(.grouped) .tl{flex-wrap:wrap;overflow-x:visible;gap:0 2px;margin:0;padding:0}.tabs:not(.grouped) .tab{gap:6px;min-width:44px;max-width:100%;padding:12px 10px;white-space:normal;text-align:left}.tabs:not(.grouped) .tab[aria-selected="true"]::after{left:10px;right:10px}}
 .tab:hover{color:var(--ink)}
 .tab[aria-selected="true"]{color:var(--ink)}
 .tab[aria-selected="true"] .tn{color:var(--accent)}
@@ -154,6 +157,8 @@ html[data-framed] .top{display:none}
 .kvw{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .kv{font:700 clamp(1.75rem,2.4vw,2.35rem)/1.08 "Bricolage Grotesque",sans-serif;letter-spacing:-.03em;overflow-wrap:anywhere}
 .kv.kv-s{font-size:clamp(1.15rem,1.6vw,1.5rem);line-height:1.15;letter-spacing:-.02em}
+@media (max-width:360px){.kv{font-size:1.4rem}}
+.kv.kv-s.kv-l{font-size:1rem;line-height:1.35;letter-spacing:-.01em;text-wrap:balance;padding:3px 0 2px}
 .ku{font:500 .84rem/1 "JetBrains Mono",monospace;color:var(--ink2)}
 .kh{font-size:.88rem;color:var(--ink2)}
 .spk{position:relative;display:block;height:28px;margin-top:4px}
@@ -414,6 +419,16 @@ details[open]>summary .twi{transform:rotate(90deg)}
 
 /* ---- motion preferences + print ------------------------------------------------------------ */
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+/* ---- scripts the embedded Latin fonts do not cover: system faces, no tracking (it tears CJK apart and splits Devanagari conjuncts) */
+html[lang="zh-CN"] body,html[lang="zh-CN"] body *,html[lang="hi"] body,html[lang="hi"] body *{letter-spacing:normal!important}
+html[lang="zh-CN"] body{font-family:"Hanken Grotesk","Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif}
+html[lang="hi"] body{font-family:"Hanken Grotesk","Noto Sans Devanagari","Nirmala UI",sans-serif}
+html[lang="zh-CN"] :is(.brand,.hero h1,.tab,.kv,.mt-v,.st,.wds,.co-h){font-family:"Bricolage Grotesque","Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif}
+html[lang="hi"] :is(.brand,.hero h1,.tab,.kv,.mt-v,.st,.wds,.co-h){font-family:"Bricolage Grotesque","Noto Sans Devanagari","Nirmala UI",sans-serif}
+html[lang="zh-CN"] :is(.kl,.eb,.tl,.pill,.tb-i,.eyebrow,.mr dt,.ins-more,.gp,.gl,.gc,.gp-sel,.mt-l,.tb-h,.tb-pi,.im-pt,.co-k,.tv-t thead th,.foot h2,.dn-c,.hm-ch,.ku){font-family:"JetBrains Mono","Noto Sans CJK SC","PingFang SC","Microsoft YaHei",monospace}
+html[lang="hi"] :is(.kl,.eb,.tl,.pill,.tb-i,.eyebrow,.mr dt,.ins-more,.gp,.gl,.gc,.gp-sel,.mt-l,.tb-h,.tb-pi,.im-pt,.co-k,.tv-t thead th,.foot h2,.dn-c,.hm-ch,.ku){font-family:"Hanken Grotesk","Noto Sans Devanagari","Nirmala UI",sans-serif}
+html[lang="hi"] .hero h1,html[lang="hi"] .hero h1.m,html[lang="hi"] .co-h{line-height:1.45}
+html[lang="hi"] .kv,html[lang="hi"] .kv.kv-s,html[lang="hi"] .kv.kv-s.kv-l,html[lang="hi"] .mt-v,html[lang="hi"] .st{line-height:1.35}
 @media print{
   body{background:#fff;font-size:11pt}
   .top::after,.tabs,.tool,.tb-bar,.tb-pg,.sh-x,.icon-btn,.tip,.tvw,.ins-more{display:none!important}

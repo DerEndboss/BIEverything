@@ -1,5 +1,7 @@
 // Merged-path trees: sibling nodes with the same name collapse into one node with a count.
 
+import { tr } from "../../i18n/core.js";
+
 export function newNode(name) { return { name, count: 0, children: new Map(), types: new Set(), extra: 0 }; }
 
 export function childOf(node, name, state) {
@@ -22,7 +24,7 @@ export function toProfileTree(root, label, { perNode = 14, budget = 260, depth =
     left.n--;
     const out = { name: nameFn(node), value: node.count };
     if (d >= depth || node.children.size === 0) {
-      if (node.children.size > 0) out.children = [{ name: `${node.children.size} deeper levels not shown`, value: 0 }];
+      if (node.children.size > 0) out.children = [{ name: tr("{n} deeper levels not shown", { n: node.children.size }), value: 0 }];
       return out;
     }
     const kids = [...node.children.values()].sort((a, b) => b.count - a.count);
@@ -32,7 +34,7 @@ export function toProfileTree(root, label, { perNode = 14, budget = 260, depth =
       kept.push(conv(k, d + 1, nameFn));
     }
     const rest = kids.length - kept.length;
-    if (rest > 0) kept.push({ name: `+${rest} more`, value: kids.slice(kept.length).reduce((a, k) => a + k.count, 0) });
+    if (rest > 0) kept.push({ name: tr("+{n} more", { n: rest }), value: kids.slice(kept.length).reduce((a, k) => a + k.count, 0) });
     out.children = kept;
     return out;
   }

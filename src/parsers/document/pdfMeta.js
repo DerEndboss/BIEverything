@@ -1,5 +1,6 @@
 // PDF metadata: info dictionary, dates, outline, attachments.
 
+import { tr } from "../../i18n/core.js";
 import { truncate, attemptAsync } from "./util.js";
 
 function zoneText(tz) {
@@ -23,14 +24,23 @@ export async function readMeta(doc) {
   return { info, attachments, outline };
 }
 
+function yesNo(flag) {
+  return flag ? tr("yes") : tr("no");
+}
+
+function encryptedValue(info, raw) {
+  if (info.EncryptFilterName) return tr("yes ({filter})", { filter: info.EncryptFilterName });
+  return yesNo(raw.encrypted);
+}
+
 export function metaPairs(info, raw) {
   const pairs = [
-    { k: "Title", v: info.Title }, { k: "Author", v: info.Author }, { k: "Subject", v: info.Subject }, { k: "Keywords", v: info.Keywords },
-    { k: "Creator (authoring app)", v: info.Creator }, { k: "Producer (PDF writer)", v: info.Producer },
-    { k: "Created", v: parsePdfDate(info.CreationDate) }, { k: "Modified", v: parsePdfDate(info.ModDate) },
-    { k: "PDF version", v: info.PDFFormatVersion || raw.version }, { k: "Linearized (fast web view)", v: info.IsLinearized || raw.linearized ? "yes" : "no" },
-    { k: "Encrypted", v: info.EncryptFilterName || raw.encrypted ? `yes${info.EncryptFilterName ? ` (${info.EncryptFilterName})` : ""}` : "no" },
-    { k: "Form fields (AcroForm)", v: info.IsAcroFormPresent ? "yes" : "no" }, { k: "Signed", v: info.IsSignaturesPresent ? "yes" : "no" },
+    { k: tr("Title"), v: info.Title }, { k: tr("Author"), v: info.Author }, { k: tr("Subject"), v: info.Subject }, { k: tr("Keywords"), v: info.Keywords },
+    { k: tr("Creator (authoring app)"), v: info.Creator }, { k: tr("Producer (PDF writer)"), v: info.Producer },
+    { k: tr("Created"), v: parsePdfDate(info.CreationDate) }, { k: tr("Modified"), v: parsePdfDate(info.ModDate) },
+    { k: tr("PDF version"), v: info.PDFFormatVersion || raw.version }, { k: tr("Linearized (fast web view)"), v: yesNo(info.IsLinearized || raw.linearized) },
+    { k: tr("Encrypted"), v: encryptedValue(info, raw) },
+    { k: tr("Form fields (AcroForm)"), v: yesNo(info.IsAcroFormPresent) }, { k: tr("Signed"), v: yesNo(info.IsSignaturesPresent) },
   ];
   return pairs.filter((p) => p.v !== undefined && p.v !== null && p.v !== "").map((p) => ({ k: p.k, v: truncate(String(p.v), 200) }));
 }
@@ -46,7 +56,7 @@ export function outlineTree(items) {
   let budget = OUTLINE_BUDGET;
   function conv(it, d) {
     budget--;
-    const node = { name: truncate(it.title || "(untitled)", 80), value: null };
+    const node = { name: truncate(it.title || tr("(untitled)"), 80), value: null };
     if (it.items && it.items.length && d < 6) {
       const kids = [];
       for (const k of it.items) { if (budget <= 0) break; kids.push(conv(k, d + 1)); }
@@ -58,6 +68,6 @@ export function outlineTree(items) {
   for (const it of items) { if (budget <= 0) break; kids.push(conv(it, 1)); }
   const total = countItems(items);
   const shown = OUTLINE_BUDGET - budget;
-  if (shown < total) kids.push({ name: `+${total - shown} more bookmarks not listed`, value: null });
-  return { name: "Bookmarks", value: total, children: kids, total, shown };
+  if (shown < total) kids.push({ name: tr("+{n} more bookmarks not listed", { n: total - shown }), value: null });
+  return { name: tr("Bookmarks"), value: total, children: kids, total, shown };
 }

@@ -1,5 +1,6 @@
 import { fallbackProfile } from "../core/analyze.js";
 import { AnalysisError } from "../core/analyze-steps.js";
+import { tr } from "../i18n/core.js";
 
 async function tryRender(profile, theme) {
   try {
@@ -19,10 +20,10 @@ async function tryRender(profile, theme) {
 export async function buildReport(profile, theme, file) {
   const direct = await tryRender(profile, theme);
   if (direct) return { html: direct, profile };
-  const fallback = fallbackProfile(file || new File([], profile.file.name), new Error("the report engine could not draw this profile"));
+  const fallback = fallbackProfile(file || new File([], profile.file.name), new Error(tr("the report engine could not draw this profile")));
   fallback.file = profile.file;
   const html = await tryRender(fallback, theme);
-  if (!html) throw new AnalysisError("render", "The report could not be built.");
+  if (!html) throw new AnalysisError("render", tr("The report could not be built."));
   return { html, profile: fallback };
 }
 

@@ -2,6 +2,7 @@
 import { esc, toNum, fmtPct } from "../format.js";
 import { r1, clamp } from "./scale.js";
 import { statusPill } from "./kpis.js";
+import { tr } from "../../i18n/core.js";
 
 const CX = 120;
 const CY = 118;
@@ -62,11 +63,11 @@ export function gaugeChart(sec) {
   const status = bands.length ? bandStatus(bands, v) : null;
   const fill = bands.length || v <= 0 ? "" : `<path class="g-fill" pathLength="1" d="${arcPath(0, v)}"/>`;
   const ends = `<text class="g-0" x="${pt(0)[0]}" y="${CY + 18}" text-anchor="middle">0</text><text class="g-0" x="${pt(1)[0]}" y="${CY + 18}" text-anchor="middle">100%</text>`;
-  const label = `${sec.label || "Gauge"}: ${fmtPct(raw, 1)}`;
+  const label = `${sec.label || tr("Gauge")}: ${fmtPct(raw, 1)}`;
   const svg = `<svg class="gg" viewBox="0 0 240 150" role="img" aria-label="${esc(label)}" focusable="false">${trackSvg(bands)}${fill}${needleSvg(v)}${valueText(raw)}${ends}</svg>`;
   const pill = status ? `<div class="g-s">${statusPill(status)}</div>` : "";
   return {
-    html: `<div class="gw" data-t="${esc(sec.label || "Value")}" data-v="${esc(fmtPct(raw, 1))}">${svg}<div class="g-l">${esc(sec.label || "")}</div>${pill}</div>`,
-    table: { head: ["Measure", "Value"], rows: [[String(sec.label || "Value"), fmtPct(raw, 1)]] },
+    html: `<div class="gw" data-t="${esc(sec.label || tr("Value"))}" data-v="${esc(fmtPct(raw, 1))}">${svg}<div class="g-l">${esc(sec.label || "")}</div>${pill}</div>`,
+    table: { head: [tr("Measure"), tr("Value")], rows: [[String(sec.label || tr("Value")), fmtPct(raw, 1)]] },
   };
 }

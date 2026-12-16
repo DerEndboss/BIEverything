@@ -1,6 +1,7 @@
 // Scatter plot with optional trend line (+ r). Hover is a nearest-point layer driven by data-pts.
 import { esc, toNum, fmtNum, fmtDec, stepDecimals, fmtAxis, clip } from "../format.js";
 import { r1, clamp, extent, niceScale, linear, sampleEven } from "./scale.js";
+import { fixed, locale, tr, trn } from "../../i18n/core.js";
 import { svgOpen, attrs, yAxis, yMargin, legend, plotSize, seriesVar, textWidth } from "./kit.js";
 
 const MAX_POINTS = 700;
@@ -114,13 +115,17 @@ function dots(shown, gs, xOf, yOf) {
   return { svg: out, cells };
 }
 
+function coefText(r) {
+  return locale() === "en-US" ? r.toFixed(2) : fixed(r, 2);
+}
+
 /** "r = 1.00" plus, when extreme points were left out of the view, what r is for the points that are drawn. */
 function corrText(sec, cut) {
   const r = toNum(sec.trend && sec.trend.r);
   if (r === null) return "";
   const view = cut.outside ? pearsonOf(cut.inView) : null;
-  const inView = view !== null && Math.abs(view - r) >= 0.005 ? ` · ${view.toFixed(2)} in view` : "";
-  return `r = ${r.toFixed(2)}${inView}`;
+  if (view === null || Math.abs(view - r) < 0.005) return `r = ${coefText(r)}`;
+  return tr("r = {r} · {view} in view", { r: coefText(r), view: coefText(view) });
 }
 
 /** The supplied trend, or - when extreme points are not drawn - the line through the points that are, so it fits the cloud. */
@@ -169,21 +174,26 @@ function cutView(pts) {
   return { wx, wy, inView, outside: pts.length - inView.length };
 }
 
+function outsideNote(outside, hasTrend) {
+  const note = trn(outside, "{n} extreme point is outside the plotted range (the axes follow the 1st to 99th percentile) and not drawn.", "{n} extreme points are outside the plotted range (the axes follow the 1st to 99th percentile) and not drawn.", { n: fmtNum(outside) });
+  return hasTrend ? `${note} ${tr("The dashed line is fitted to the points shown.")}` : note;
+}
+
 function scatterNote(cut, shown, hasTrend) {
   const out = [];
-  if (cut.outside) out.push(`${fmtNum(cut.outside)} extreme ${cut.outside === 1 ? "point is" : "points are"} outside the plotted range (the axes follow the 1st to 99th percentile) and not drawn.${hasTrend ? " The dashed line is fitted to the points shown." : ""}`);
-  if (cut.inView.length > shown) out.push(`Showing an even sample of ${fmtNum(shown)} of ${fmtNum(cut.inView.length)} points.`);
+  if (cut.outside) out.push(outsideNote(cut.outside, hasTrend));
+  if (cut.inView.length > shown) out.push(tr("Showing an even sample of {shown} of {total} points.", { shown: fmtNum(shown), total: fmtNum(cut.inView.length) }));
   return out.length ? out.join(" ") : undefined;
 }
 
 function scatterLegend(gs) {
   const items = gs.names.map((g, i) => ({ name: g, color: seriesVar(i) }));
-  if (gs.hasOther) items.push({ name: "Other", color: "var(--other)" });
+  if (gs.hasOther) items.push({ name: tr("Other"), color: "var(--other)" });
   return items.length >= 2 ? legend(items, "dot") : "";
 }
 
 function scatterTable(pts, sec) {
-  return { head: [...axisNames(sec), "Label", "Group"], rows: pts.map((p) => [fmtNum(p.x), fmtNum(p.y), p.label || "\u2014", p.group || "\u2014"]) };
+  return { head: [...axisNames(sec), tr("Label"), tr("Group")], rows: pts.map((p) => [fmtNum(p.x), fmtNum(p.y), p.label || "\u2014", p.group || "\u2014"]) };
 }
 
 // ---- two discrete axes: a bubble grid of counts --------------------------------------------------
@@ -234,7 +244,7 @@ function bubbleMarks(cells, scales) {
   for (const c of cells) {
     const r = Math.max(3, rmax * Math.sqrt(c.n / top));
     const [cx, cy] = [r1(xOf(c.x)), r1(yOf(c.y))];
-    hover.push([cx, cy, `${fmtNum(c.n)} ${c.n === 1 ? "point" : "points"}`, fmtNum(c.x), fmtNum(c.y), ""]);
+    hover.push([cx, cy, trn(c.n, "{n} point", "{n} points", { n: fmtNum(c.n) }), fmtNum(c.x), fmtNum(c.y), ""]);
     svg += `<circle class="sd" cx="${cx}" cy="${cy}" r="${r1(r)}" style="fill:var(--s1)"/>`;
     if (r >= 11) svg += `<text class="vl" x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" style="pointer-events:none">${esc(fmtNum(c.n))}</text>`;
   }
@@ -252,9 +262,9 @@ function bubbleView(pts, sec, size) {
   const yOf = linear(ay.min, ay.max, geo.bottom, geo.top);
   const cellPx = Math.min(Math.abs(xOf(ax.min + ax.gap) - xOf(ax.min)), Math.abs(yOf(ay.min + ay.gap) - yOf(ay.min)));
   const marks = bubbleMarks(cells, { xOf, yOf, rmax: clamp(cellPx * 0.46, 7, 30) });
-  const note = `Each bubble is one (x, y) pair and its area is the number of points that share it: ${fmtNum(pts.length)} points in ${fmtNum(cells.length)} pairs.`;
+  const note = tr("Each bubble is one (x, y) pair and its area is the number of points that share it: {points} points in {pairs} pairs.", { points: fmtNum(pts.length), pairs: fmtNum(cells.length) });
   const rows = cells.map((c) => [fmtNum(c.x), fmtNum(c.y), fmtNum(c.n)]);
-  return { dom, geo, xOf, yOf, svg: marks.svg, hover: marks.hover, note, legend: "", table: { head: [...axisNames(sec), "Points"], rows } };
+  return { dom, geo, xOf, yOf, svg: marks.svg, hover: marks.hover, note, legend: "", table: { head: [...axisNames(sec), tr("Points")], rows } };
 }
 
 // ---- large clouds: counts per cell, not an arbitrary sample --------------------------------------
@@ -287,13 +297,19 @@ function densityMarks(d, dom, xOf, yOf, size) {
     const h = yOf(b) - py;
     const op = (0.16 + 0.8 * Math.sqrt(n / top)).toFixed(2);
     svg += `<rect x="${r1(px + 0.5)}" y="${r1(py + 0.5)}" width="${r1(Math.max(1, w - 1))}" height="${r1(Math.max(1, h - 1))}" rx="2" style="fill:var(--s1);fill-opacity:${op}"/>`;
-    hover.push([r1(px + w / 2), r1(py + h / 2), `${fmtNum(n)} ${n === 1 ? "point" : "points"}`, `${fmtDec(a, dec[0])} – ${fmtDec(a + d.sx, dec[0])}`, `${fmtDec(b, dec[1])} – ${fmtDec(b + d.sy, dec[1])}`, ""]);
+    hover.push([r1(px + w / 2), r1(py + h / 2), trn(n, "{n} point", "{n} points", { n: fmtNum(n) }), `${fmtDec(a, dec[0])} – ${fmtDec(a + d.sx, dec[0])}`, `${fmtDec(b, dec[1])} – ${fmtDec(b + d.sy, dec[1])}`, ""]);
   }
   return { svg, hover, top, size };
 }
 
-const DENSITY_KEY =
-  '<div class="hm-lg"><span>1</span><i class="hm-ramp" style="background:linear-gradient(90deg,color-mix(in oklab,var(--s1) 16%,transparent),var(--s1))"></i><span>{max}</span><em style="white-space:nowrap">points per cell</em></div>';
+function densityKey(max) {
+  return `<div class="hm-lg"><span>1</span><i class="hm-ramp" style="background:linear-gradient(90deg,color-mix(in oklab,var(--s1) 16%,transparent),var(--s1))"></i><span>${esc(fmtNum(max))}</span><em style="white-space:nowrap">${esc(tr("points per cell"))}</em></div>`;
+}
+
+function densityNote(inside, outside) {
+  if (!outside) return tr("Density view: each cell counts the points inside it ({n} points drawn); denser cells are more opaque.", { n: fmtNum(inside) });
+  return tr("Density view: each cell counts the points inside it ({n} points drawn, {outside} extreme points outside the plotted range are not drawn); denser cells are more opaque.", { n: fmtNum(inside), outside: fmtNum(outside) });
+}
 
 function densityView(pts, sec, size, cut) {
   const dom = { x: niceScale(cut.wx.lo, cut.wx.hi, Math.max(3, Math.floor(size.w / 100))), y: niceScale(cut.wy.lo, cut.wy.hi, 5) };
@@ -302,8 +318,7 @@ function densityView(pts, sec, size, cut) {
   const yOf = linear(dom.y.min, dom.y.max, geo.bottom, geo.top);
   const d = densityCells(cut.inView, dom, xOf, yOf, DENSITY_CELL);
   const marks = densityMarks(d, dom, xOf, yOf, DENSITY_CELL);
-  const note = `Density view: each cell counts the points inside it (${fmtNum(d.inside)} points drawn${cut.outside ? `, ${fmtNum(cut.outside)} extreme points outside the plotted range are not drawn` : ""}); denser cells are more opaque.`;
-  return { dom, geo, xOf, yOf, svg: marks.svg, hover: marks.hover, note, legend: DENSITY_KEY.replace("{max}", fmtNum(marks.top)), table: scatterTable(pts, sec) };
+  return { dom, geo, xOf, yOf, svg: marks.svg, hover: marks.hover, note: densityNote(d.inside, cut.outside), legend: densityKey(marks.top), table: scatterTable(pts, sec) };
 }
 
 function dotsView(pts, sec, size, cut) {
@@ -342,6 +357,6 @@ export function scatterChart(sec, ctx = {}) {
     `<circle class="xd" r="7"/><rect class="hit" x="${r1(geo.left)}" y="${r1(geo.top)}" width="${r1(w - geo.left - geo.right)}" height="${r1(geo.bottom - geo.top)}"/>`;
   const [xn, yn] = axisNames(sec);
   const data = JSON.stringify({ n: [xn, yn], p: v.hover });
-  const open = svgOpen(w, h, `Scatter plot of ${yn} against ${xn}`, "ch ch-sc").replace("<svg ", `<svg${attrs({ "data-pts": data })} `);
+  const open = svgOpen(w, h, tr("Scatter plot of {y} against {x}", { y: yn, x: xn }), "ch ch-sc").replace("<svg ", `<svg${attrs({ "data-pts": data })} `);
   return { html: `${open}${body}</svg>${v.legend}`, table: v.table, note: v.note };
 }

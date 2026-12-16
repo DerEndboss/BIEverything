@@ -1,6 +1,8 @@
 // Formatting + escaping helpers shared by the server-side renderer AND the embedded
 // client script (src/report/client/runtime.js is prefixed with this file, `export ` stripped).
-// Rules for this file: no imports, no DOM, no module-level state, pure functions only.
+// Rules for this file: no imports besides i18n/core.js (the client script gets the same helpers from a generated prelude,
+// see client/bundle.js), no DOM, no module-level state, pure functions only.
+import { fixed, locale, num, tr } from "../i18n/core.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -26,8 +28,8 @@ export function toNum(v) {
 
 /** Grouped number; a value that rounds to zero never prints a sign ("-0"). */
 function group(n, maxDec) {
-  const t = n.toLocaleString("en-US", { maximumFractionDigits: maxDec });
-  return /^-0(\.0*)?$/.test(t) ? t.slice(1) : t;
+  const t = num(n, { maximumFractionDigits: maxDec });
+  return /^-0([.,]0*)?$/.test(t) ? t.slice(1) : t;
 }
 
 /** Number with at most `dec` decimals, grouped, trailing zeros trimmed (for rounded axis and label text). */
@@ -61,7 +63,7 @@ export function fmtSig(n) {
 export function fmtCompact(n) {
   if (!isNum(n)) return "—";
   if (Math.abs(n) < 1000) return group(n, 2);
-  return n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 });
+  return num(n, { notation: "compact", maximumFractionDigits: 1 });
 }
 
 /** Decimal places a step needs to print exactly (0.025 -> 3, 2.5 -> 1, 25 -> 0). Steps are "nice", so six significant digits are plenty. */
@@ -79,6 +81,7 @@ function compactTick(n, step) {
   const a = Math.abs(n);
   const unit = COMPACT_UNITS.find(([size]) => a >= size);
   if (!unit) return group(n, stepPlaces(step));
+  if (locale() !== "en-US") return num(n, { notation: "compact", maximumFractionDigits: 3 });
   return `${group(n / unit[0], Math.min(3, stepPlaces(step / unit[0])))}${unit[1]}`;
 }
 
@@ -97,8 +100,9 @@ export function fmtKpi(n) {
 
 export function fmtPct(x, dec = 0) {
   if (!isNum(x)) return "—";
-  const t = (x * 100).toFixed(dec).replace(/\.0+$/, "");
-  return `${t === "-0" ? "0" : t}%`;
+  const raw = locale() === "en-US" ? (x * 100).toFixed(dec) : fixed(x * 100, dec);
+  const t = raw.replace(/[.,]0+$/, "");
+  return tr("{n}%", { n: t === "-0" ? "0" : t });
 }
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
@@ -111,7 +115,8 @@ export function fmtBytes(n) {
     v /= 1024;
     i += 1;
   }
-  const s = i === 0 ? String(Math.round(v)) : String(Number(v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)));
+  const r = i === 0 ? Math.round(v) : Number(v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2));
+  const s = locale() === "en-US" ? String(r) : num(r, { maximumFractionDigits: 2, useGrouping: false });
   return `${n < 0 ? "-" : ""}${s} ${BYTE_UNITS[i]}`;
 }
 
@@ -137,15 +142,15 @@ export function fmtDate(v) {
 
 /** "values" -> "value" for exactly one; only plain lower-case plural words (never "ms", "kWh" or "%"). */
 function unitFor(n, unit) {
-  return n === 1 && /^[a-z]{4,}s$/.test(unit) && !/(?:ss|us|is)$/.test(unit) ? unit.slice(0, -1) : unit;
+  return n === 1 && locale() === "en-US" && /^[a-z]{4,}s$/.test(unit) && !/(?:ss|us|is)$/.test(unit) ? unit.slice(0, -1) : unit;
 }
 
 /** Value with an optional unit ('bytes' and '%' get proper treatment). */
 export function fmtValue(v, unit) {
   const n = toNum(v);
   if (n === null) return v == null ? "—" : String(v);
-  if (unit === "bytes") return fmtBytes(n);
-  if (unit === "%") return `${fmtNum(n)}%`;
+  if (unit === "bytes" || (unit && unit === tr("bytes"))) return fmtBytes(n);
+  if (unit === "%") return tr("{n}%", { n: fmtNum(n) });
   return unit ? `${fmtNum(n)} ${unitFor(n, String(unit))}` : fmtNum(n);
 }
 
@@ -163,14 +168,22 @@ function fmtBool(v) {
   return v === false || v === "false" ? "false" : String(v);
 }
 
+/** A UTC date worded by Intl (month names and their order follow the language). */
+function fmtIntlDate(d, options) {
+  return new Intl.DateTimeFormat(locale(), { ...options, timeZone: "UTC" }).format(d);
+}
+
+function monthTick(d, stepMs) {
+  if (locale() !== "en-US") return fmtIntlDate(d, stepMs >= 27 * 864e5 ? { month: "short", year: "numeric" } : { month: "short", day: "numeric" });
+  const mo = MONTHS[d.getUTCMonth()];
+  return stepMs >= 27 * 864e5 ? `${mo} ${d.getUTCFullYear()}` : `${mo} ${d.getUTCDate()}`;
+}
+
 /** Axis label for a time tick, by the step that generated the ticks. */
 export function fmtTimeTick(ms, stepMs) {
   const d = new Date(ms);
-  const y = d.getUTCFullYear();
-  const mo = MONTHS[d.getUTCMonth()];
-  if (stepMs >= 365 * 864e5) return String(y);
-  if (stepMs >= 27 * 864e5) return `${mo} ${y}`;
-  if (stepMs >= 864e5) return `${mo} ${d.getUTCDate()}`;
+  if (stepMs >= 365 * 864e5) return String(d.getUTCFullYear());
+  if (stepMs >= 864e5) return monthTick(d, stepMs);
   if (stepMs >= 6e4) return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
   return `${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
 }
@@ -178,7 +191,7 @@ export function fmtTimeTick(ms, stepMs) {
 /** Full label for a time value (tooltips). */
 export function fmtTimeFull(ms, spanMs) {
   const d = new Date(ms);
-  const day = `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+  const day = locale() === "en-US" ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}` : fmtIntlDate(d, { month: "short", day: "numeric", year: "numeric" });
   if (spanMs > 3 * 864e5) return day;
   return `${day} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
 }

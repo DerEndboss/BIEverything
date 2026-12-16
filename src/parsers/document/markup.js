@@ -1,6 +1,7 @@
 // XML / HTML analysis with a hand-written tag scanner (DOMParser does not exist in Web Workers).
 
 import { section } from "../../core/profile.js";
+import { tr } from "../../i18n/core.js";
 import { fmtInt, kpi, truncate } from "./util.js";
 import { newNode, childOf, toProfileTree, maxDepth } from "./treeUtil.js";
 
@@ -33,7 +34,7 @@ function parseAttrs(src) {
 function newState(html) {
   return {
     html, elements: 0, attrs: 0, comments: 0, cdata: 0, textNodes: 0, maxDepth: 0, tags: new Map(),
-    root: newNode("document"), nodeCount: 1, maxNodes: 3000, overflow: false, text: [], textLen: 0,
+    root: newNode(tr("document")), nodeCount: 1, maxNodes: 3000, overflow: false, text: [], textLen: 0,
     h: { stack: null, items: [] }, links: new Map(), linkTotal: 0, images: 0, imagesNoAlt: 0, scripts: 0, styles: 0,
     forms: 0, inputs: 0, meta: {}, title: "", lang: "", inTitle: false, inHead: false, tables: 0,
     budgetHit: false,
@@ -63,7 +64,7 @@ function noteHtml(st, name, attrs) {
 function noteLink(st, href) {
   st.linkTotal++;
   const m = /^(?:https?:)?\/\/([^/:?#]+)/i.exec(href);
-  const host = m ? m[1].toLowerCase().replace(/^www\./, "") : "(same page / relative)";
+  const host = m ? m[1].toLowerCase().replace(/^www\./, "") : tr("(same page / relative)");
   st.links.set(host, (st.links.get(host) || 0) + 1);
 }
 
@@ -254,11 +255,11 @@ function skipRaw(st, text, name, from) {
 }
 
 function headingTree(items) {
-  const root = { name: "Page", value: items.length, children: [] };
+  const root = { name: tr("Page"), value: items.length, children: [] };
   const stack = [{ level: 0, node: root }];
   for (const h of items.slice(0, 300)) {
     while (stack.length > 1 && stack[stack.length - 1].level >= h.level) stack.pop();
-    const node = { name: `H${h.level} ${truncate(h.text || "(empty)", 64)}`, value: 1 };
+    const node = { name: `H${h.level} ${truncate(h.text || tr("(empty)"), 64)}`, value: 1 };
     const parent = stack[stack.length - 1].node;
     (parent.children ||= []).push(node);
     stack.push({ level: h.level, node });
@@ -275,12 +276,12 @@ function xmlTagName(node) { return node.count > 1 ? `${node.name}  ×${fmtInt(no
 export function xmlSections(st) {
   const depth = maxDepth(st.root);
   const out = [
-    section("kpis", "x-kpis", "Document at a glance", {
+    section("kpis", "x-kpis", tr("Document at a glance"), {
       span: 12,
-      items: [kpi("Elements", st.elements), kpi("Distinct tags", st.tags.size), kpi("Attributes", st.attrs), kpi("Max depth", depth), kpi("Text nodes", st.textNodes), kpi("Comments", st.comments)],
+      items: [kpi(tr("Elements"), st.elements), kpi(tr("Distinct tags"), st.tags.size), kpi(tr("Attributes"), st.attrs), kpi(tr("Max depth"), depth), kpi(tr("Text nodes"), st.textNodes), kpi(tr("Comments"), st.comments)],
     }),
-    section("tree", "x-tree", "Element tree", { span: 8, root: toProfileTree(st.root, xmlTagName), subtitle: "Same-named siblings are merged; ×N counts them." }),
-    section("bar", "x-tags", "Most common tags", { span: 4, orientation: "h", data: tagBars(st), valueLabel: "elements" }),
+    section("tree", "x-tree", tr("Element tree"), { span: 8, root: toProfileTree(st.root, xmlTagName), subtitle: tr("Same-named siblings are merged; ×N counts them.") }),
+    section("bar", "x-tags", tr("Most common tags"), { span: 4, orientation: "h", data: tagBars(st), valueLabel: tr("elements") }),
   ];
   return out;
 }
@@ -288,8 +289,8 @@ export function xmlSections(st) {
 function metaFacts(st) {
   const keep = ["description", "viewport", "author", "generator", "og:title", "og:type", "twitter:card", "robots", "keywords", "theme-color"];
   const pairs = [];
-  if (st.title) pairs.push({ k: "Title", v: st.title });
-  if (st.lang) pairs.push({ k: "Language attribute", v: st.lang });
+  if (st.title) pairs.push({ k: tr("Title"), v: st.title });
+  if (st.lang) pairs.push({ k: tr("Language attribute"), v: st.lang });
   for (const k of keep) if (st.meta[k]) pairs.push({ k, v: truncate(st.meta[k], 160) });
   return pairs;
 }
@@ -298,19 +299,19 @@ export function htmlSections(st) {
   const hCount = st.h.items.length;
   const linkBars = [...st.links.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([label, value]) => ({ label, value }));
   const out = [
-    section("kpis", "h-kpis", "Page at a glance", {
+    section("kpis", "h-kpis", tr("Page at a glance"), {
       span: 12,
       items: [
-        kpi("Elements", st.elements), kpi("Headings", hCount), kpi("Links", st.linkTotal), kpi("Images", st.images, { hint: st.images ? `${st.imagesNoAlt} without alt text` : undefined, status: st.imagesNoAlt ? "warning" : undefined }),
-        kpi("Scripts", st.scripts), kpi("Stylesheets", st.styles), kpi("Forms", st.forms), kpi("Tables", st.tables),
+        kpi(tr("Elements"), st.elements), kpi(tr("Headings"), hCount), kpi(tr("Links"), st.linkTotal), kpi(tr("Images"), st.images, { hint: st.images ? tr("{count} without alt text", { count: st.imagesNoAlt }) : undefined, status: st.imagesNoAlt ? "warning" : undefined }),
+        kpi(tr("Scripts"), st.scripts), kpi(tr("Stylesheets"), st.styles), kpi(tr("Forms"), st.forms), kpi(tr("Tables"), st.tables),
       ],
     }),
-    section("tree", "h-tree", "Element tree", { span: 8, root: toProfileTree(st.root, xmlTagName), subtitle: "Same-named siblings are merged; ×N counts them." }),
-    section("bar", "h-tags", "Most common tags", { span: 4, orientation: "h", data: tagBars(st), valueLabel: "elements" }),
+    section("tree", "h-tree", tr("Element tree"), { span: 8, root: toProfileTree(st.root, xmlTagName), subtitle: tr("Same-named siblings are merged; ×N counts them.") }),
+    section("bar", "h-tags", tr("Most common tags"), { span: 4, orientation: "h", data: tagBars(st), valueLabel: tr("elements") }),
   ];
-  if (hCount) out.push(section("tree", "h-outline", "Heading outline", { span: 6, root: headingTree(st.h.items) }));
-  if (linkBars.length) out.push(section("bar", "h-links", "Where the links point", { span: hCount ? 6 : 12, orientation: "h", data: linkBars, valueLabel: "links" }));
+  if (hCount) out.push(section("tree", "h-outline", tr("Heading outline"), { span: 6, root: headingTree(st.h.items) }));
+  if (linkBars.length) out.push(section("bar", "h-links", tr("Where the links point"), { span: hCount ? 6 : 12, orientation: "h", data: linkBars, valueLabel: tr("links") }));
   const pairs = metaFacts(st);
-  if (pairs.length) out.push(section("keyvalue", "h-meta", "Page metadata", { span: 12, pairs }));
+  if (pairs.length) out.push(section("keyvalue", "h-meta", tr("Page metadata"), { span: 12, pairs }));
   return out;
 }

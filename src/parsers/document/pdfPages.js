@@ -1,5 +1,6 @@
 // Page-by-page extraction with pdf.js: text, geometry, annotations, fonts, images.
 
+import { tr } from "../../i18n/core.js";
 import { createAccumulator } from "./textStats.js";
 import { countTokens, STOP_ALL } from "./words.js";
 import { hasRtl } from "./scripts.js";
@@ -24,12 +25,12 @@ function newExtraction() {
 
 function itemRecord(it, view) {
   const [x0, y0, x1, y1] = view;
-  const tr = it.transform;
+  const m = it.transform;
   const w = Math.max(1, x1 - x0); const h = Math.max(1, y1 - y0);
   const clamp = (v) => Math.min(0.9999, Math.max(0, v));
   return {
-    str: it.str, x: tr[4], y: tr[5], w: it.width || 0, h: Math.abs(it.height || tr[3] || 0),
-    u: clamp((tr[4] - x0) / w), u1: clamp((tr[4] + (it.width || 0) - x0) / w), v: clamp(1 - (tr[5] - y0) / h),
+    str: it.str, x: m[4], y: m[5], w: it.width || 0, h: Math.abs(it.height || m[3] || 0),
+    u: clamp((m[4] - x0) / w), u1: clamp((m[4] + (it.width || 0) - x0) / w), v: clamp(1 - (m[5] - y0) / h),
   };
 }
 
@@ -108,7 +109,7 @@ function realFontName(page, id) {
 function noteFonts(ex, page, items) {
   for (const it of items) {
     if (!it.str.trim()) continue;
-    const key = realFontName(page, it.fontName) || "embedded font (name unavailable)";
+    const key = realFontName(page, it.fontName) || tr("embedded font (name unavailable)");
     ex.fonts.set(key, (ex.fonts.get(key) || 0) + it.str.replace(/\s/g, "").length);
   }
 }
@@ -173,7 +174,7 @@ export async function extractPages(lib, doc, ctx) {
   for (let i = 1; i <= total; i++) {
     throwIfAborted(ctx);
     try { await readPage(ex, lib, doc, i); } catch { ex.pages.push({ n: i, words: 0, cjk: 0, chars: 0, bands: new Array(BANDS).fill(0), size: null, failed: true }); }
-    progress(ctx, 0.15 + 0.7 * (i / total), "Reading pages", { pages: i, words: ex.words });
+    progress(ctx, 0.15 + 0.7 * (i / total), tr("Reading pages"), { pages: i, words: ex.words });
   }
   ex.truncated = doc.numPages > total;
   ex.totalPages = doc.numPages;

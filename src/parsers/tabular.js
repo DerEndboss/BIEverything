@@ -3,6 +3,7 @@
 import { analyzeCollected } from "./tabular/analysis.js";
 import { readCsv, readNdjson, readJson, readWorkbook, collectSheet, AbortError } from "./tabular/readers.js";
 import { buildTabs, workbookTab, failureProfile, messageProfile, headerOnlyProfile, formatLabel } from "./tabular/report.js";
+import { tr } from "../i18n/core.js";
 import { fmtInt } from "./tabular/format.js";
 
 const CSV_EXT = new Set(["csv", "tsv", "tab", "psv", "txt", "dsv"]);
@@ -43,9 +44,9 @@ function reportPhase(ctx, fraction, message, counters) {
 }
 
 function profileAnalysis(file, collected, ctx, extra) {
-  reportPhase(ctx, 0.92, "Profiling columns", { rows: collected.rows });
+  reportPhase(ctx, 0.92, tr("Profiling columns"), { rows: collected.rows });
   const a = analyzeCollected(collected, { fileName: file.name, headerFixes: extra.headerFixes || 0 });
-  reportPhase(ctx, 0.97, "Building charts", { rows: collected.rows, columns: a.cols });
+  reportPhase(ctx, 0.97, tr("Building charts"), { rows: collected.rows, columns: a.cols });
   return a;
 }
 
@@ -53,7 +54,7 @@ async function analyzeFlat(file, ctx, info, format) {
   const readers = { csv: readCsv, ndjson: readNdjson, json: readJson };
   const res = await readers[format](file, { signal: ctx.signal, onProgress: ctx.onProgress, extHint: extOf(file, info), maxRowsKept: ctx.maxRowsKept });
   if (res.unsupported) return messageProfile(file, format, res.unsupported, res.notes);
-  if (!res.collected) return messageProfile(file, format, `This ${formatLabel(format, res.meta)} file has no rows or columns: there is nothing to chart.`, res.notes);
+  if (!res.collected) return messageProfile(file, format, tr("This {format} file has no rows or columns: there is nothing to chart.", { format: formatLabel(format, res.meta) }), res.notes);
   if (res.collected.rows === 0) return headerOnlyProfile(file, res.collected, format, res);
   const a = profileAnalysis(file, res.collected, ctx, { headerFixes: res.meta && res.meta.headerFixes });
   return buildTabs(file, a, { format, meta: res.meta, readerNotes: res.notes });
@@ -83,7 +84,7 @@ async function analyzeWorkbook(file, ctx) {
   if (mainIdx < 0) {
     const named = entries.find((e) => e.parsed.collected);
     if (named) return headerOnlyProfile(file, named.parsed.collected, "xlsx", { notes: [], meta: {} });
-    return messageProfile(file, "xlsx", `The workbook has ${fmtInt(sheets.length)} sheet(s) but no cells with data.`, []);
+    return messageProfile(file, "xlsx", tr("The workbook has {n} sheet(s) but no cells with data.", { n: fmtInt(sheets.length) }), []);
   }
   const main = entries[mainIdx];
   const a = profileAnalysis(file, main.parsed.collected, ctx, { headerFixes: main.parsed.headerFixes });
@@ -110,6 +111,6 @@ export async function analyzeTabular(file, ctx = {}, info = {}) {
 
 function legacyText(file) {
   const ext = file.name.split(".").pop().toLowerCase();
-  const kind = ext === "ods" ? "OpenDocument spreadsheet (.ods)" : "legacy Excel workbook (.xls)";
-  return `This is a ${kind}. The browser reader only understands .xlsx and text formats, so no values were read. Save it as .xlsx or .csv and drop it again.`;
+  if (ext === "ods") return tr("This is an OpenDocument spreadsheet (.ods). The browser reader only understands .xlsx and text formats, so no values were read. Save it as .xlsx or .csv and drop it again.");
+  return tr("This is a legacy Excel workbook (.xls). The browser reader only understands .xlsx and text formats, so no values were read. Save it as .xlsx or .csv and drop it again.");
 }

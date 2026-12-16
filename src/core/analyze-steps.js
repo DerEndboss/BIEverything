@@ -1,6 +1,7 @@
 // Building blocks for the analyze orchestrator. Import-safe in a Web Worker and on the main thread.
 // Parsers are loaded lazily (dynamic import) so the landing page never pays for pdf.js and friends.
 import { KINDS } from "./profile.js";
+import { fixed, getLang, num, tr } from "../i18n/core.js";
 
 /** Files above this are not read whole: File DNA works from evenly spread slices instead. */
 export const FULL_READ_LIMIT = 500 * 1024 * 1024;
@@ -55,7 +56,11 @@ export async function runParse(kind, file, ctx, info) {
   return mod[route.fn](file, ctx, info);
 }
 
-// ---------- formatting (no Intl surprises: fixed en-US) ----------
+// ---------- formatting (in the language of the report; English keeps the exact toFixed rounding) ----------
+
+function decimals(v, places) {
+  return getLang() === "en" ? v.toFixed(places) : fixed(v, places);
+}
 
 export function formatBytes(n) {
   if (!Number.isFinite(n) || n < 0) return "0 B";
@@ -67,11 +72,11 @@ export function formatBytes(n) {
     v /= 1024;
     i += 1;
   }
-  return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} ${units[i]}`;
+  return `${decimals(v, v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${units[i]}`;
 }
 
 export function formatInt(n) {
-  return Number.isFinite(n) ? Math.round(n).toLocaleString("en-US") : String(n);
+  return Number.isFinite(n) ? num(Math.round(n)) : String(n);
 }
 
 // ---------- reading ----------
@@ -80,7 +85,7 @@ export async function readHead(file) {
   try {
     return new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
   } catch (cause) {
-    throw new AnalysisError("unreadable", `The browser could not read "${file.name}": ${shortMessage(cause)}`);
+    throw new AnalysisError("unreadable", tr("The browser could not read \"{name}\": {reason}", { name: file.name, reason: shortMessage(cause) }));
   }
 }
 
@@ -99,7 +104,7 @@ async function readWhole(file, ctx) {
     const end = Math.min(file.size, done + READ_CHUNK);
     out.set(new Uint8Array(await file.slice(done, end).arrayBuffer()), done);
     done = end;
-    ctx.onProgress?.(done / file.size, "Reading every byte", { bytesRead: done });
+    ctx.onProgress?.(done / file.size, tr("Reading every byte"), { bytesRead: done });
   }
   return { bytes: out, meta: { sampled: false, size: file.size, sampleBytes: file.size, slices: 1 } };
 }
@@ -113,7 +118,7 @@ async function readSampled(file, ctx) {
     const part = new Uint8Array(await file.slice(offsets[i], offsets[i] + SAMPLE_SLICE_SIZE).arrayBuffer());
     parts.push(part);
     total += part.length;
-    ctx.onProgress?.((i + 1) / offsets.length, "Sampling slices", { bytesRead: total });
+    ctx.onProgress?.((i + 1) / offsets.length, tr("Sampling slices"), { bytesRead: total });
   }
   const bytes = new Uint8Array(total);
   let at = 0;
@@ -130,7 +135,7 @@ export async function readForDna(file, ctx) {
     return file.size > FULL_READ_LIMIT ? await readSampled(file, ctx) : await readWhole(file, ctx);
   } catch (cause) {
     if (isAbort(cause)) throw cause;
-    throw new AnalysisError("unreadable", `The browser could not read "${file.name}": ${shortMessage(cause)}`);
+    throw new AnalysisError("unreadable", tr("The browser could not read \"{name}\": {reason}", { name: file.name, reason: shortMessage(cause) }));
   }
 }
 
@@ -146,33 +151,33 @@ export async function runDna(file, ctx) {
 export function shortMessage(err) {
   const raw = err && err.message ? String(err.message) : String(err || "");
   const line = raw.split("\n")[0].trim();
-  if (!line) return "an unknown problem";
+  if (!line) return tr("an unknown problem");
   return line.length > 180 ? `${line.slice(0, 177)}...` : line;
 }
 
 export function describeDate(ms) {
-  if (!Number.isFinite(ms) || ms <= 0) return "unknown";
+  if (!Number.isFinite(ms) || ms <= 0) return tr("unknown");
   return new Date(ms).toISOString().slice(0, 19).replace("T", " ") + " UTC";
 }
 
 /** DNA tab content that is always true even when the DNA parser is missing or failed. */
 export function basicDnaSections(file, info, why) {
   const pairs = [
-    { k: "Name", v: file.name },
-    { k: "Size", v: `${formatInt(file.size)} bytes (${formatBytes(file.size)})` },
-    { k: "Type reported by the browser", v: file.type || "none" },
-    { k: "Detected as", v: info && info.label ? info.label : "unknown" },
-    { k: "Last modified", v: describeDate(file.lastModified) },
+    { k: tr("Name"), v: file.name },
+    { k: tr("Size"), v: tr("{n} bytes ({size})", { n: formatInt(file.size), size: formatBytes(file.size) }) },
+    { k: tr("Type reported by the browser"), v: file.type || tr("none") },
+    { k: tr("Detected as"), v: info && info.label ? info.label : tr("unknown") },
+    { k: tr("Last modified"), v: describeDate(file.lastModified) },
   ];
-  const sections = [{ id: "dna-basic", type: "keyvalue", title: "What the browser knows", span: 12, pairs }];
+  const sections = [{ id: "dna-basic", type: "keyvalue", title: tr("What the browser knows"), span: 12, pairs }];
   if (why) {
     sections.push({
       id: "dna-note",
       type: "callout",
-      title: "Deep fingerprint unavailable",
+      title: tr("Deep fingerprint unavailable"),
       span: 12,
       tone: "warning",
-      headline: "The byte-level fingerprint could not be computed.",
+      headline: tr("The byte-level fingerprint could not be computed."),
       body: why,
     });
   }
@@ -186,35 +191,32 @@ function fallbackKind(file, info) {
 }
 
 function fallbackBody(file, label, reason) {
-  if (file.size === 0) return "The file has 0 bytes. There is nothing to read, so every count is exactly zero.";
-  return (
-    `The reader for ${label} stopped before it could finish (${reason}). ` +
-    "The file itself was not changed or uploaded. Below is everything that can be measured from the outside."
-  );
+  if (file.size === 0) return tr("The file has 0 bytes. There is nothing to read, so every count is exactly zero.");
+  return tr("The reader for {label} stopped before it could finish ({reason}). The file itself was not changed or uploaded. Below is everything that can be measured from the outside.", { label, reason });
 }
 
 function fallbackSections(file, info, reason) {
   const empty = file.size === 0;
-  const label = (info && info.label) || "unknown type";
+  const label = (info && info.label) || tr("unknown type");
   return [
     {
       id: "fallback-callout",
       type: "callout",
-      title: empty ? "Nothing here" : "Partial result",
+      title: empty ? tr("Nothing here") : tr("Partial result"),
       span: 12,
       tone: empty ? "empty" : "warning",
-      headline: empty ? "0 bytes. 0 of everything." : "The deep analysis could not complete.",
+      headline: empty ? tr("0 bytes. 0 of everything.") : tr("The deep analysis could not complete."),
       body: fallbackBody(file, label, reason),
     },
     {
       id: "fallback-kpis",
       type: "kpis",
-      title: "Measured from the outside",
+      title: tr("Measured from the outside"),
       span: 12,
       items: [
-        { label: "Size", value: formatBytes(file.size), hint: `${formatInt(file.size)} bytes` },
-        { label: "Detected as", value: label },
-        { label: "Extension", value: (info && info.ext) || "none" },
+        { label: tr("Size"), value: formatBytes(file.size), hint: tr("{n} bytes", { n: formatInt(file.size) }) },
+        { label: tr("Detected as"), value: label },
+        { label: tr("Extension"), value: (info && info.ext) || tr("none") },
       ],
     },
   ];
@@ -224,17 +226,17 @@ function fallbackSections(file, info, reason) {
 export function fallbackPartial(file, info, err) {
   const empty = file.size === 0;
   const reason = shortMessage(err);
-  const label = (info && info.label) || "unknown type";
-  const insights = [{ text: `${formatBytes(file.size)} on disk, detected as ${label}.`, tone: "info" }];
-  if (!empty) insights.push({ text: `Reader stopped: ${reason}.`, tone: "warning" });
+  const label = (info && info.label) || tr("unknown type");
+  const insights = [{ text: tr("{size} on disk, detected as {label}.", { size: formatBytes(file.size), label }), tone: "info" }];
+  if (!empty) insights.push({ text: tr("Reader stopped: {reason}.", { reason }), tone: "warning" });
   return {
     kind: fallbackKind(file, info),
     headline: empty
-      ? "This file contains exactly nothing. Here is the proof."
-      : `"${file.name}" resisted a deep read, so this report sticks to measured facts.`,
+      ? tr("This file contains exactly nothing. Here is the proof.")
+      : tr("\"{name}\" resisted a deep read, so this report sticks to measured facts.", { name: file.name }),
     insights,
-    tabs: [{ id: "story", title: "Overview", sections: fallbackSections(file, info, reason) }],
-    notes: empty ? [] : [`The ${label} reader failed: ${reason}.`],
+    tabs: [{ id: "story", title: tr("Overview"), sections: fallbackSections(file, info, reason) }],
+    notes: empty ? [] : [tr("The {label} reader failed: {reason}.", { label, reason })],
   };
 }
 
@@ -251,12 +253,12 @@ function fileFacts(file, info) {
 }
 
 function profileDefaults(partial, file, info) {
-  const label = info.label || "file";
+  const label = info.label || tr("file");
   return {
     kind: file.size === 0 ? "empty" : partial.kind || info.kind,
     title: partial.title || file.name,
-    subtitle: partial.subtitle || `${info.label || "File"} · ${formatBytes(file.size)}`,
-    headline: partial.headline || `${file.name} is a ${formatBytes(file.size)} ${label}.`,
+    subtitle: partial.subtitle || `${info.label || tr("File")} · ${formatBytes(file.size)}`,
+    headline: partial.headline || tr("{name} is a {size} {label}.", { name: file.name, size: formatBytes(file.size), label }),
     insights: Array.isArray(partial.insights) ? partial.insights : [],
   };
 }
@@ -269,7 +271,7 @@ export function assembleProfile(partial, file, info, dna) {
     version: 1,
     file: fileFacts(file, info),
     ...profileDefaults(partial, file, info),
-    tabs: [...tabs, { id: "dna", title: "File DNA", sections: dna.sections }],
+    tabs: [...tabs, { id: "dna", title: tr("File DNA"), sections: dna.sections }],
   };
   if (notes.length) profile.notes = notes;
   // additive contract field: the id of the signature chart. The shell never reads or reorders it, it only carries it on.
@@ -280,7 +282,6 @@ export function assembleProfile(partial, file, info, dna) {
 export function dnaNotes(meta) {
   if (!meta || !meta.sampled) return [];
   return [
-    `This file is ${formatBytes(meta.size)}, too large to hold in browser memory. File DNA (entropy, byte histogram, strings) ` +
-      `was computed from ${meta.slices} evenly spread slices totalling ${formatBytes(meta.sampleBytes)}; the checksum covers only those slices.`,
+    tr("This file is {size}, too large to hold in browser memory. File DNA (entropy, byte histogram, strings) was computed from {slices} evenly spread slices totalling {sample}; the checksum covers only those slices.", { size: formatBytes(meta.size), slices: meta.slices, sample: formatBytes(meta.sampleBytes) }),
   ];
 }

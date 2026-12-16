@@ -2,6 +2,7 @@
 import { esc, toNum, fmtNum, clip } from "../format.js";
 import { extent } from "./scale.js";
 import { tipAttrs } from "./kit.js";
+import { fixed, getLang, tr } from "../../i18n/core.js";
 
 const MAX_DIM = 60;
 
@@ -59,7 +60,9 @@ function bucket(v, lo, hi, diverging) {
 /** Coefficients (a diverging scale pinned to -1..1) always show two decimals: 1.00, 0.50, -0.23. */
 function cellText(v, coef) {
   const t = Math.round(v * 100) / 100;
-  return coef ? (t === 0 ? 0 : t).toFixed(2) : fmtNum(t);
+  if (!coef) return fmtNum(t);
+  const c = t === 0 ? 0 : t;
+  return getLang() === "en" ? c.toFixed(2) : fixed(c, 2);
 }
 
 function isCoefficient(geo) {
@@ -89,7 +92,7 @@ function dataRow(m, r, geo, valueLabel) {
   const cells = m.values[r]
     .map((v, c) => {
       if (geo.mirror && c >= r) return blankCell(c, r);
-      if (v === null) return `<i class="hm-c hn" ${tipAttrs(`${m.rows[r]} · ${m.cols[c]}`, "no value", null)}></i>`;
+      if (v === null) return `<i class="hm-c hn" ${tipAttrs(`${m.rows[r]} · ${m.cols[c]}`, tr("no value"), null)}></i>`;
       const cls = bucket(v, geo.lo, geo.hi, geo.div);
       const text = geo.labelled ? cellText(v, isCoefficient(geo)) : "";
       return `<i class="hm-c ${cls}" ${tipAttrs(`${m.rows[r]} · ${m.cols[c]}`, fmtNum(v), null, valueLabel)}>${text}</i>`;
@@ -108,8 +111,8 @@ function heatLegend(sec, ext, div) {
 
 function heatNote(m, mirror) {
   const parts = [];
-  if (mirror) parts.push("The diagonal (each variable against itself) and the mirrored upper half are left blank; colour marks only the links between different variables. The table view lists the full matrix.");
-  if (m.cut) parts.push(`Only the first ${MAX_DIM} rows and columns are shown.`);
+  if (mirror) parts.push(tr("The diagonal (each variable against itself) and the mirrored upper half are left blank; colour marks only the links between different variables. The table view lists the full matrix."));
+  if (m.cut) parts.push(tr("Only the first {cap} rows and columns are shown.", { cap: MAX_DIM }));
   return parts.length ? parts.join(" ") : undefined;
 }
 
@@ -126,7 +129,7 @@ export function heatmapChart(sec) {
   const grid = [headerRow(m, lab), ...m.rows.map((_, r) => dataRow(m, r, geo, sec.valueLabel))].join("");
   const style = `--n:${m.cols.length};--hh:${lab.height}px`;
   return {
-    html: `<div class="hm-w"><div class="hm" style="${style}" role="img" aria-label="${esc(sec.title || "Heatmap")}">${grid}</div></div>${heatLegend(sec, ext, div)}`,
+    html: `<div class="hm-w"><div class="hm" style="${style}" role="img" aria-label="${esc(sec.title || tr("Heatmap"))}">${grid}</div></div>${heatLegend(sec, ext, div)}`,
     table: { head: ["", ...m.cols], rows: m.rows.map((r, i) => [r, ...m.values[i].map((v) => (v === null ? "\u2014" : fmtNum(v)))]) },
     note: heatNote(m, mirror),
   };

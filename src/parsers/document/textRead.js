@@ -1,12 +1,13 @@
 // Chunked, encoding-aware reading of a Blob (or in-memory bytes) into a text accumulator.
 
+import { tr, msg } from "../../i18n/core.js";
 import { MB, readBytes, throwIfAborted, progress } from "./util.js";
 
 const CHUNK = 4 * MB;
 export const MAX_SCAN_BYTES = 128 * MB;
 
 const BOMS = [
-  { sig: [0xef, 0xbb, 0xbf], label: "utf-8", name: "UTF-8 (BOM)" },
+  { sig: [0xef, 0xbb, 0xbf], label: "utf-8", name: msg("UTF-8 (BOM)") },
   { sig: [0xff, 0xfe], label: "utf-16le", name: "UTF-16 LE" },
   { sig: [0xfe, 0xff], label: "utf-16be", name: "UTF-16 BE" },
 ];
@@ -36,7 +37,7 @@ export function detectEncoding(head) {
     if (b.sig.every((v, i) => head[i] === v)) return { label: b.label, bom: b.sig.length, name: b.name };
   }
   if (head.length > 0 && textQuality(head) < 0.01 && !isValidUtf8(head)) {
-    return { label: "windows-1252", bom: 0, name: "Windows-1252 (assumed: not valid UTF-8)" };
+    return { label: "windows-1252", bom: 0, name: msg("Windows-1252 (assumed: not valid UTF-8)") };
   }
   return { label: "utf-8", bom: 0, name: "UTF-8" };
 }
@@ -63,7 +64,7 @@ function readPlan(source, opts) {
   const total = source.size ?? source.length;
   return {
     total, limit: Math.min(total, opts.maxBytes ?? MAX_SCAN_BYTES), collect: total <= (opts.collectMax ?? 0),
-    base: opts.base ?? 0, span: opts.span ?? 1, message: opts.message ?? "Reading text",
+    base: opts.base ?? 0, span: opts.span ?? 1, message: opts.message ?? tr("Reading text"),
   };
 }
 

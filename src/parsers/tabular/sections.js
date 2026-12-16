@@ -1,15 +1,26 @@
 // Overview-tab sections: KPIs, quality gauge, time line, category bars, heatmap, scatter, per-column cards.
 import { section } from "../../core/profile.js";
-import { fmt, fmtInt, fmtUnit, pct, plural, bucketLabel, spanText, periodLabel, measureLabel } from "./format.js";
+import { tr, trn, msg } from "../../i18n/core.js";
+import { fmt, fmtInt, fmtUnit, pct, joinList, joinSentences, grainNoun, typeName, bucketLabel, spanText, periodLabel, measureLabel } from "./format.js";
 import { sig } from "./stats.js";
 import { aggregationFor } from "./charts.js";
 import { readableSlope, fmtR } from "./relations.js";
 
 const isNumeric = (c) => c.type === "integer" || c.type === "decimal";
+// [label, count hint, donut centre, column type ids]
 const TYPE_GROUPS = [
-  ["Numeric", ["integer", "decimal"]], ["Categorical", ["categorical"]], ["Boolean", ["boolean"]], ["Date", ["date"]],
-  ["Text", ["text"]], ["Identifier", ["id"]], ["Constant or empty", ["constant", "empty"]],
+  [msg("Numeric"), msg("{n} numeric"), msg("{share} numeric"), ["integer", "decimal"]],
+  [msg("Categorical"), msg("{n} categorical"), msg("{share} categorical"), ["categorical"]],
+  [msg("Boolean"), msg("{n} boolean"), msg("{share} boolean"), ["boolean"]],
+  [msg("Date"), msg("{n} date"), msg("{share} date"), ["date"]],
+  [msg("Text"), msg("{n} text"), msg("{share} text"), ["text"]],
+  [msg("Identifier"), msg("{n} identifier"), msg("{share} identifier"), ["id"]],
+  [msg("Constant or empty"), msg("{n} constant or empty"), msg("{share} constant or empty"), ["constant", "empty"]],
 ];
+
+function typeGroups(a) {
+  return TYPE_GROUPS.map(([label, hint, centre, types]) => ({ label: tr(label), hint, centre, value: a.columns.filter((c) => types.includes(c.type)).length })).filter((g) => g.value > 0);
+}
 
 function missingStatus(share) {
   if (share < 0.01) return "good";
@@ -37,7 +48,7 @@ function measureKpi(a) {
   const item = {
     label: measureLabel(agg, m.name),
     value: sum ? sig(acc.sum, 10) : kpiNumber(m.stats.mean),
-    hint: `median ${fmt(m.stats.median)}, range ${fmt(m.stats.min)} to ${fmt(m.stats.max)}`,
+    hint: tr("median {median}, range {min} to {max}", { median: fmt(m.stats.median), min: fmt(m.stats.min), max: fmt(m.stats.max) }),
   };
   if (m.unit) item.unit = m.unit;
   if (a.series) item.spark = downsample(a.series.points.map((p) => p.y));
@@ -47,40 +58,49 @@ function measureKpi(a) {
 function periodKpi(a) {
   const d = a.dateCol;
   if (!d || !d.dates) return null;
-  return { label: "Period", value: periodLabel(d.dates.min, d.dates.max), hint: spanText(d.dates.min, d.dates.max, { dateOnly: d.dates.dateOnly, monthly: d.dates.monthly }) };
+  return { label: tr("Period"), value: periodLabel(d.dates.min, d.dates.max), hint: spanText(d.dates.min, d.dates.max, { dateOnly: d.dates.dateOnly, monthly: d.dates.monthly }) };
+}
+
+function duplicateStatus(dupes, share) {
+  if (dupes === 0) return "good";
+  return share >= 0.05 ? "serious" : "warning";
 }
 
 export function kpiSection(a) {
-  const typeCounts = TYPE_GROUPS.map(([label, types]) => [label, a.columns.filter((c) => types.includes(c.type)).length]).filter(([, n]) => n > 0);
+  const hint = joinList(typeGroups(a).slice(0, 3).map((g) => tr(g.hint, { n: g.value })));
   const missingShare = a.quality.totalCells ? a.quality.missingCells / a.quality.totalCells : 0;
   const dupShare = a.rows ? a.collected.dupes / a.rows : 0;
   const items = [
-    { label: "Rows", value: a.rows, hint: a.collected.sampleExact ? undefined : `charts use a ${fmtInt(a.collected.sample.length)}-row sample` },
-    { label: "Columns", value: a.cols, hint: typeCounts.slice(0, 3).map(([l, n]) => `${n} ${l.toLowerCase()}`).join(", ") },
-    { label: "Missing", value: Math.round(missingShare * 1000) / 10, unit: "%", hint: `${fmtInt(a.quality.missingCells)} of ${fmtInt(a.quality.totalCells)} cells`, status: missingStatus(missingShare) },
-    { label: "Duplicate rows", value: a.collected.dupes, hint: a.collected.dupes ? pct(dupShare, 1) : "none found", status: a.collected.dupes === 0 ? "good" : dupShare >= 0.05 ? "serious" : "warning" },
+    { label: tr("Rows"), value: a.rows, hint: a.collected.sampleExact ? undefined : tr("charts use a {n}-row sample", { n: fmtInt(a.collected.sample.length) }) },
+    { label: tr("Columns"), value: a.cols, hint },
+    { label: tr("Missing"), value: Math.round(missingShare * 1000) / 10, unit: "%", hint: tr("{missing} of {total} cells", { missing: fmtInt(a.quality.missingCells), total: fmtInt(a.quality.totalCells) }), status: missingStatus(missingShare) },
+    { label: tr("Duplicate rows"), value: a.collected.dupes, hint: a.collected.dupes ? pct(dupShare, 1) : tr("none found"), status: duplicateStatus(a.collected.dupes, dupShare) },
   ];
   const extra = [measureKpi(a), periodKpi(a)].filter(Boolean);
   const clean = (i) => Object.fromEntries(Object.entries(i).filter(([, v]) => v !== undefined));
-  return section("kpis", "kpis", "At a glance", { span: 12, items: [...items, ...extra].map(clean) });
+  return section("kpis", "kpis", tr("At a glance"), { span: 12, items: [...items, ...extra].map(clean) });
 }
 
-const PART_NAMES = [["completeness", "completeness"], ["uniqueness", "uniqueness"], ["consistency", "consistency"], ["outliers", "outlier score"], ["structure", "structure"]];
+// Completeness always comes first, so only its label is capitalised.
+const PART_NAMES = [
+  ["completeness", msg("Completeness {share}")], ["uniqueness", msg("uniqueness {share}")], ["consistency", msg("consistency {share}")],
+  ["outliers", msg("outlier score {share}")], ["structure", msg("structure {share}")],
+];
 
 /** The caption names every part of the score that is below 100%, so a 98.9 gauge never sits under "100%, 100%, 100%". */
 function gaugeCaption(parts) {
   const named = PART_NAMES.filter(([k]) => k === "completeness" || k === "uniqueness" || k === "consistency" || parts[k] < 0.9995);
-  const text = named.map(([k, label]) => `${label} ${pct(parts[k], 1)}`).join(", ");
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+  const list = joinList(named.map(([k, label]) => tr(label, { share: pct(parts[k], 1) })));
+  return tr("{list}.", { list });
 }
 
 export function gaugeSection(a) {
   const q = a.quality;
-  return section("gauge", "quality-gauge", "Data quality", {
+  return section("gauge", "quality-gauge", tr("Data quality"), {
     span: 4,
     priority: "low",
     value: Math.round(q.score * 1000) / 1000,
-    label: "Data quality",
+    label: tr("Data quality"),
     bands: [{ to: 0.5, status: "critical" }, { to: 0.7, status: "serious" }, { to: 0.85, status: "warning" }, { to: 1, status: "good" }],
     insight: gaugeCaption(q.parts),
   });
@@ -88,33 +108,59 @@ export function gaugeSection(a) {
 
 function edgeNote(t) {
   const sides = t.droppedEdges.map((d) => d.side);
-  if (sides.length === 0) return "";
-  const which = sides.length === 2 ? "first and last" : sides[0];
-  return `, partial ${which} ${t.grain} left out`;
+  if (sides.length === 0) return null;
+  const grain = grainNoun(t.grain);
+  if (sides.length === 2) return tr("partial first and last {grain} left out", { grain });
+  return sides[0] === "first" ? tr("partial first {grain} left out", { grain }) : tr("partial last {grain} left out", { grain });
 }
 
 function holeNote(t) {
   const n = (t.holes || []).length;
-  return n ? `, ${n} empty ${t.grain}${n === 1 ? "" : "s"} in between` : "";
+  return n ? trn(n, "{n} empty {grain} in between", "{n} empty {grain}s in between", { n, grain: grainNoun(t.grain) }) : null;
+}
+
+const POINTS_WITH_DATA = {
+  hour: [msg("{n} hour with data"), msg("{n} hours with data")],
+  day: [msg("{n} day with data"), msg("{n} days with data")],
+  week: [msg("{n} week with data"), msg("{n} weeks with data")],
+  month: [msg("{n} month with data"), msg("{n} months with data")],
+  quarter: [msg("{n} quarter with data"), msg("{n} quarters with data")],
+  year: [msg("{n} year with data"), msg("{n} years with data")],
+};
+
+function timeSubtitle(a, t) {
+  const n = t.points.length;
+  const parts = [
+    tr("by {column}", { column: a.dateCol.name }),
+    tr(POINTS_WITH_DATA[t.grain][n === 1 ? 0 : 1], { n: fmtInt(n) }),
+    t.estimated ? tr("scaled up from a sample (estimate)") : null,
+    edgeNote(t),
+    holeNote(t),
+  ];
+  return joinList(parts.filter(Boolean));
 }
 
 /** The one mark that carries the finding: the peak, when it stands out from the usual level (or when a single row makes it). */
 function peakFocus(t) {
   if (t.origin === "scaled" || !(t.peak.stands || t.peak.oneRow)) return null;
   const one = t.peak.oneRow && !t.peak.stands;
-  return { x: t.peak.x, label: one ? `one row, ${bucketLabel(t.peak.x, t.grain)}` : "peak" };
+  return { x: t.peak.x, label: one ? tr("one row, {label}", { label: bucketLabel(t.peak.x, t.grain) }) : tr("peak") };
+}
+
+function timeClaims(t) {
+  if (t.origin === "scaled") return tr("Estimated from a random sample of the rows.");
+  return tr("High: {high} ({highValue}). Low: {low} ({lowValue}).", { high: bucketLabel(t.peak.x, t.grain), highValue: fmtUnit(t.peak.y, t.unit), low: bucketLabel(t.low.x, t.grain), lowValue: fmtUnit(t.low.y, t.unit) });
 }
 
 export function timeSection(a) {
   const t = a.series;
   if (!t) return null;
-  const name = measureLabel(t.agg, t.measure || "Rows");
-  const claims = t.origin === "scaled" ? "" : `High: ${bucketLabel(t.peak.x, t.grain)} (${fmtUnit(t.peak.y, t.unit)}). Low: ${bucketLabel(t.low.x, t.grain)} (${fmtUnit(t.low.y, t.unit)}).`;
-  return section("line", "time-series", `${name} per ${t.grain}`, {
+  const name = measureLabel(t.agg, t.measure);
+  return section("line", "time-series", tr("{name} per {grain}", { name, grain: grainNoun(t.grain) }), {
     span: 8,
     ...(peakFocus(t) ? { focus: peakFocus(t) } : {}),
-    subtitle: `by ${a.dateCol.name}, ${plural(t.points.length, t.grain)} with data${t.estimated ? ", scaled up from a sample (estimate)" : ""}${edgeNote(t)}${holeNote(t)}`,
-    insight: claims || "Estimated from a random sample of the rows.",
+    subtitle: timeSubtitle(a, t),
+    insight: timeClaims(t),
     series: [{ name, points: t.points }],
     xType: "time",
     xLabel: a.dateCol.name,
@@ -127,14 +173,15 @@ export function timeSection(a) {
 export function eventsSection(a) {
   const e = a.events;
   if (!e) return null;
-  return section("line", "events-by-class", `Rows per ${e.grain} by ${e.dimension}`, {
+  const frequent = tr("{n} most frequent {dimension} values", { n: e.series.length, dimension: e.dimension });
+  return section("line", "events-by-class", tr("Rows per {grain} by {dimension}", { grain: grainNoun(e.grain), dimension: e.dimension }), {
     span: 8,
-    subtitle: `${e.series.length} most frequent ${e.dimension} values${e.estimated ? ", scaled up from a sample (estimate)" : ""}`,
-    insight: `${e.series.map((s) => s.name).join(", ")}.`,
+    subtitle: e.estimated ? joinList([frequent, tr("scaled up from a sample (estimate)")]) : frequent,
+    insight: tr("{list}.", { list: joinList(e.series.map((s) => s.name)) }),
     series: e.series,
     xType: "time",
     xLabel: a.dateCol.name,
-    yLabel: "Rows",
+    yLabel: tr("Rows"),
   });
 }
 
@@ -146,79 +193,100 @@ function leadFocus(items) {
   return value(top) > 0 && value(top) >= value(second) * 1.15 ? { index: 0, label: String(top.label) } : null;
 }
 
+function groupsInsight(g) {
+  const top = g.items[0];
+  const vars = { label: top.label, value: fmtUnit(top.value, g.unit) };
+  if (g.totalValue && g.agg !== "mean") return tr("Largest: {label} ({value}). {label} holds {share}.", { ...vars, share: pct(top.value / g.totalValue) });
+  return tr("Largest: {label} ({value}).", vars);
+}
+
 export function groupsSection(a) {
   const g = a.groups;
   if (!g) return null;
-  const word = measureLabel(g.agg, g.measure || "Rows");
+  const word = measureLabel(g.agg, g.measure);
   const data = g.items.map((i) => ({ label: String(i.label), value: i.value }));
-  if (g.other) data.push({ label: `Other (${g.other.distinct})`, value: g.other.value });
-  const top = g.items[0];
-  const share = g.totalValue && g.agg !== "mean" ? ` ${top.label} holds ${pct(top.value / g.totalValue)}.` : "";
+  if (g.other) data.push({ label: tr("Other ({n})", { n: g.other.distinct }), value: g.other.value });
   const lead = leadFocus(g.items);
-  return section("bar", "groups", `${word} by ${g.dimension}`, {
+  const scope = trn(g.groups, "{n} group", "{n} groups", { n: fmtInt(g.groups) });
+  return section("bar", "groups", tr("{measure} by {dimension}", { measure: word, dimension: g.dimension }), {
     span: 4,
     ...(lead ? { focus: lead } : {}),
-    subtitle: `${plural(g.groups, "group")}${g.estimated ? ", scaled up from a sample (estimate)" : ""}`,
-    insight: `Largest: ${top.label} (${fmtUnit(top.value, g.unit)}).${share}`,
+    subtitle: g.estimated ? joinList([scope, tr("scaled up from a sample (estimate)")]) : scope,
+    insight: groupsInsight(g),
     orientation: "h",
+    ...(g.agg === "mean" ? { additive: false } : {}),
     data,
     valueLabel: word,
   });
 }
 
 function pairText(p) {
-  const rank = Math.abs(p.r - p.rho) > 0.25 ? `, rank correlation ${fmtR(p.rho)}` : "";
-  return `${p.a.name} and ${p.b.name} (r = ${fmtR(p.r)}${rank})`;
+  const vars = { a: p.a.name, b: p.b.name, r: fmtR(p.r), rho: fmtR(p.rho) };
+  return Math.abs(p.r - p.rho) > 0.25 ? tr("{a} and {b} (r = {r}, rank correlation {rho})", vars) : tr("{a} and {b} (r = {r})", vars);
+}
+
+function heatmapInsight(c) {
+  const best = c.best;
+  if (!best) return tr("Not enough overlapping values to correlate any pair.");
+  const vars = { n: fmtInt(best.tested), pair: pairText(best) };
+  if (c.numeric > c.used) return trn(best.tested, "Strongest of {n} pair tested across all numeric columns: {pair}.", "Strongest of {n} pairs tested across all numeric columns: {pair}.", vars);
+  return trn(best.tested, "Strongest of {n} pair tested: {pair}.", "Strongest of {n} pairs tested: {pair}.", vars);
 }
 
 export function heatmapSection(a) {
   const c = a.corr;
   if (!c) return null;
-  const total = c.numeric;
-  const best = c.best;
-  return section("heatmap", "correlation", "Correlation matrix", {
+  const vars = { used: c.used, total: c.numeric };
+  return section("heatmap", "correlation", tr("Correlation matrix"), {
     span: 6,
-    subtitle: `Pearson r across ${c.used} numeric columns${total > c.used ? ` (the ${c.used} most informative of ${total})` : ""}`,
-    insight: best ? `Strongest of ${plural(best.tested, "pair")} tested${total > c.used ? " across all numeric columns" : ""}: ${pairText(best)}.` : "Not enough overlapping values to correlate any pair.",
+    subtitle: c.numeric > c.used ? tr("Pearson r across {used} numeric columns (the {used} most informative of {total})", vars) : tr("Pearson r across {used} numeric columns", vars),
+    insight: heatmapInsight(c),
     rows: c.matrix.names,
     cols: c.matrix.names,
     values: c.matrix.values,
     scale: "diverging",
-    valueLabel: "Pearson r",
+    valueLabel: tr("Pearson r"),
   });
 }
 
 function slopeText(sc, best) {
   const t = sc.trend;
-  const r = `r = ${fmtR(t ? t.r : sc.r)}`;
+  const r = tr("r = {r}", { r: fmtR(t ? t.r : sc.r) });
   if (!t || !best || !best.strong) return r;
   const step = readableSlope(t.slope, sc.xSpread);
   if (!step) return r;
   const sign = step.change >= 0 ? "+" : "";
-  return `${r}: each extra ${fmt(step.step)} in ${sc.x} goes with about ${sign}${fmt(step.change)} in ${sc.y}`;
+  return tr("{r}: each extra {step} in {x} goes with about {change} in {y}", { r, step: fmt(step.step), x: sc.x, change: `${sign}${fmt(step.change)}`, y: sc.y });
 }
 
-const STRENGTH_NOTE = { chance: " (not distinguishable from chance)", weak: " (a weak link)", negligible: " (a negligible link)" };
+const STRENGTH_NOTE = { chance: msg("{text} (not distinguishable from chance)."), weak: msg("{text} (a weak link)."), negligible: msg("{text} (a negligible link).") };
+
+function scatterInsight(sc, best) {
+  const text = slopeText(sc, best);
+  const note = STRENGTH_NOTE[best.strength];
+  return note ? tr(note, { text }) : tr("{text}.", { text });
+}
 
 function gridSection(sc, best) {
   const g = sc.grid;
-  return section("heatmap", "scatter", `${sc.y} vs ${sc.x}`, {
+  return section("heatmap", "scatter", tr("{y} vs {x}", { y: sc.y, x: sc.x }), {
     span: 6,
-    subtitle: `rows per combination, ${fmtInt(g.total)} paired rows`,
-    insight: `${slopeText(sc, best)}${STRENGTH_NOTE[best.strength] || ""}.`,
+    subtitle: tr("rows per combination, {n} paired rows", { n: fmtInt(g.total) }),
+    insight: scatterInsight(sc, best),
     rows: g.ys.map((v) => fmt(v)),
     cols: g.xs.map((v) => fmt(v)),
     values: g.counts.map((row) => row.map((n) => (n > 0 ? n : null))),
     scale: "sequential",
-    valueLabel: "Rows",
+    valueLabel: tr("Rows"),
   });
 }
 
 function plainScatter(sc, best) {
-  return section("scatter", "scatter", `${sc.y} vs ${sc.x}`, {
+  const vars = { n: fmtInt(sc.total), plotted: fmtInt(sc.points.length) };
+  return section("scatter", "scatter", tr("{y} vs {x}", { y: sc.y, x: sc.x }), {
     span: 6,
-    subtitle: `${fmtInt(sc.total)} paired rows${sc.total > sc.points.length ? `, ${fmtInt(sc.points.length)} plotted` : ""}`,
-    insight: `${slopeText(sc, best)}${STRENGTH_NOTE[best.strength] || ""}.`,
+    subtitle: sc.total > sc.points.length ? tr("{n} paired rows, {plotted} plotted", vars) : tr("{n} paired rows", vars),
+    insight: scatterInsight(sc, best),
     points: sc.points,
     xLabel: sc.x,
     yLabel: sc.y,
@@ -239,27 +307,28 @@ export function scatterSection(a) {
 }
 
 /** Centre of the donut: the leading column type as a share, e.g. "58% numeric". */
-function leadingType(data, total) {
-  const lead = data.reduce((best, d) => (d.value > best.value ? d : best), data[0]);
-  return `${pct(lead.value / total)} ${lead.label.toLowerCase()}`;
+function leadingType(groups, total) {
+  const lead = groups.reduce((best, g) => (g.value > best.value ? g : best), groups[0]);
+  return tr(lead.centre, { share: pct(lead.value / total) });
 }
 
 export function typeDonut(a) {
-  const data = TYPE_GROUPS.map(([label, types]) => ({ label, value: a.columns.filter((c) => types.includes(c.type)).length })).filter((d) => d.value > 0);
-  if (data.length === 0) return null;
-  return section("donut", "column-types", "Column types", { span: 4, subtitle: `what the parser recognised, ${plural(a.cols, "column")}`, data, centerLabel: leadingType(data, a.cols) });
+  const groups = typeGroups(a);
+  if (groups.length === 0) return null;
+  const data = groups.map(({ label, value }) => ({ label, value }));
+  return section("donut", "column-types", tr("Column types"), { span: 4, subtitle: trn(a.cols, "what the parser recognised, {n} column", "what the parser recognised, {n} columns", { n: fmtInt(a.cols) }), data, centerLabel: leadingType(groups, a.cols) });
 }
 
 export function missingBars(a, { id = "missing-bars", span = 8 } = {}) {
   const gaps = a.columns.filter((c) => c.missing > 0 && c.type !== "empty").sort((x, y) => y.missingShare - x.missingShare).slice(0, 12);
   if (gaps.length === 0) return null;
-  return section("bar", id, "Where values are missing", {
+  return section("bar", id, tr("Where values are missing"), {
     span,
-    subtitle: `${gaps.length === 12 ? "12 emptiest columns" : "columns with gaps"}, % of rows`,
+    subtitle: gaps.length === 12 ? tr("12 emptiest columns, % of rows") : tr("columns with gaps, % of rows"),
     ...(gaps[0].missingShare >= 0.05 ? { focus: { index: 0, label: gaps[0].name } } : {}),
     orientation: "h",
     data: gaps.map((c) => ({ label: c.name, value: Math.round(c.missingShare * 1000) / 10 })),
-    valueLabel: "% of rows empty",
+    valueLabel: tr("% of rows empty"),
   });
 }
 
@@ -288,22 +357,39 @@ function modalFocus(bins) {
   return total > 0 && bins[top].count >= (total / bins.length) * 1.8 ? { index: top } : null;
 }
 
+function numericSubtitle(c) {
+  const vars = { type: typeName(c.type), n: c.distinct, share: pct(c.missingShare) };
+  if (c.discrete) return c.missing ? tr("{type}, {n} distinct, {share} missing", vars) : tr("{type}, {n} distinct", vars);
+  return c.missing ? tr("{type}, {share} missing", vars) : vars.type;
+}
+
+function outlierSentence(o) {
+  if (o.approx) return tr("About {share} of values beyond 1.5 x IQR.", { share: pct(o.share, 1) });
+  return trn(o.count, "{n} outlier beyond 1.5 x IQR.", "{n} outliers beyond 1.5 x IQR.", { n: fmtInt(o.count) });
+}
+
+function numericInsight(c) {
+  const s = c.stats;
+  const h = c.hist;
+  const parts = [tr("Median {median}, middle half {q1} to {q3}.", { median: fmt(s.median), q1: fmt(s.q1), q3: fmt(s.q3) })];
+  if (s.outliers.count) parts.push(outlierSentence(s.outliers));
+  if (h.window) parts.push(tr("Shown from the 1st to the 99th percentile ({n} values outside).", { n: fmtInt(h.window.below + h.window.above) }));
+  return joinSentences(parts);
+}
+
 function numericCard(c, span) {
   const s = c.stats;
   const h = c.hist;
   const lo = h.bins[0].x0;
   const hi = h.bins[h.bins.length - 1].x1;
   const inside = (x) => x !== null && x >= lo && x <= hi;
-  const markers = [["median", s.median], ["mean", s.mean]].filter(([, x]) => inside(x)).map(([label, x]) => ({ x: sig(x, 6), label }));
-  const o = s.outliers;
-  const outliers = o.count ? `${o.approx ? `About ${pct(o.share, 1)} of values` : plural(o.count, "outlier")} beyond 1.5 x IQR. ` : "";
-  const clipped = h.window ? `Shown from the 1st to the 99th percentile (${fmtInt(h.window.below + h.window.above)} values outside). ` : "";
+  const markers = [[tr("median"), s.median], [tr("mean"), s.mean]].filter(([, x]) => inside(x)).map(([label, x]) => ({ x: sig(x, 6), label }));
   const focus = modalFocus(h.bins);
   return section("histogram", `col-${c.index}`, c.name, {
     span,
     ...(focus ? { focus } : {}),
-    subtitle: `${c.discrete ? `${c.type}, ${c.distinct} distinct` : c.type}${c.missing ? `, ${pct(c.missingShare)} missing` : ""}`,
-    insight: `Median ${fmt(s.median)}, middle half ${fmt(s.q1)} to ${fmt(s.q3)}. ${outliers}${clipped}`.trim(),
+    subtitle: numericSubtitle(c),
+    insight: numericInsight(c),
     bins: h.bins,
     ...(c.type === "integer" ? { integer: true } : {}),
     binWidth: h.binWidth,
@@ -311,17 +397,23 @@ function numericCard(c, span) {
   });
 }
 
+function categorySubtitle(c) {
+  const vars = { type: typeName(c.type), n: fmtInt(c.distinct), share: pct(c.missingShare) };
+  if (c.distinctCapped) return c.missing ? tr("{type}, about {n} distinct, {share} missing", vars) : tr("{type}, about {n} distinct", vars);
+  return c.missing ? tr("{type}, {n} distinct, {share} missing", vars) : tr("{type}, {n} distinct", vars);
+}
+
 function categoryCard(c, span) {
   const t = c.top;
   const data = t.items.slice(0, 8).map((i) => ({ label: i.label, value: i.count }));
   const hidden = t.distinct - data.length;
-  if (hidden > 0) data.push({ label: `Other (${hidden})`, value: t.total - data.reduce((s, d) => s + d.value, 0) });
+  if (hidden > 0) data.push({ label: tr("Other ({n})", { n: hidden }), value: t.total - data.reduce((s, d) => s + d.value, 0) });
   const lead = t.items[0];
-  const common = { span, subtitle: `${c.type}, ${c.distinctCapped ? "about " : ""}${fmtInt(c.distinct)} distinct${c.missing ? `, ${pct(c.missingShare)} missing` : ""}`, insight: `${lead.label} leads with ${pct(lead.share)} of filled rows.` };
+  const common = { span, subtitle: categorySubtitle(c), insight: tr("{label} leads with {share} of filled rows.", { label: lead.label, share: pct(lead.share) }) };
   if (c.type === "boolean") return section("donut", `col-${c.index}`, c.name, { ...common, data: t.items.map((i) => ({ label: i.label, value: i.count })), centerLabel: `${pct(lead.share)} ${lead.label}` });
   const second = t.items[1];
   const clear = lead.share >= 0.25 && (!second || lead.count >= second.count * 1.3);
-  return section("bar", `col-${c.index}`, c.name, { ...common, ...(clear ? { focus: { index: 0, label: String(lead.label) } } : {}), orientation: "h", data, valueLabel: "rows" });
+  return section("bar", `col-${c.index}`, c.name, { ...common, ...(clear ? { focus: { index: 0, label: String(lead.label) } } : {}), orientation: "h", data, valueLabel: tr("rows") });
 }
 
 function dateCard(a, span) {
@@ -329,12 +421,12 @@ function dateCard(a, span) {
   if (!s) return null;
   return section("line", `col-${a.dateCol.index}`, a.dateCol.name, {
     span,
-    subtitle: `rows per ${s.grain}`,
-    insight: `${fmtInt(a.dateCol.nonNull)} dated rows from ${bucketLabel(a.dateCol.dates.min, "day")} to ${bucketLabel(a.dateCol.dates.max, "day")}.`,
-    series: [{ name: "Rows", points: s.points }],
+    subtitle: tr("rows per {grain}", { grain: grainNoun(s.grain) }),
+    insight: tr("{n} dated rows from {from} to {to}.", { n: fmtInt(a.dateCol.nonNull), from: bucketLabel(a.dateCol.dates.min, "day"), to: bucketLabel(a.dateCol.dates.max, "day") }),
+    series: [{ name: tr("Rows"), points: s.points }],
     xType: "time",
     xLabel: a.dateCol.name,
-    yLabel: "Rows",
+    yLabel: tr("Rows"),
     area: true,
   });
 }

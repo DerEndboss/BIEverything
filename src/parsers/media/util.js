@@ -1,4 +1,5 @@
 // Small pure helpers shared by the media-binary modules. Import-safe in a Worker and on the main thread.
+import { tr, num, fixed, locale } from "../../i18n/core.js";
 
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -13,7 +14,32 @@ export function round(v, digits = 2) {
 }
 
 export function fmtInt(n) {
-  return Math.round(fin(n)).toLocaleString("en-US");
+  return num(Math.round(fin(n)));
+}
+
+/** A rounded number inside a sentence: like `${round(v, digits)}`, with the decimal sign of the current language. */
+export function dec(v, digits = 2) {
+  return num(round(v, digits), { maximumFractionDigits: digits, useGrouping: false });
+}
+
+/** "a, b, c" with the list separator of the current language. */
+export function listJoin(items) {
+  return items.join(tr(", "));
+}
+
+/** Two complete sentences in a row (some languages put no space between them). */
+export function sentences(first, second) {
+  return tr("{first} {second}", { first, second });
+}
+
+/** English puts "A"/"An" in front of a measured value; the other languages take the value as it is. */
+export function withArticle(text) {
+  return locale() === "en-US" ? `${articleCap(text)} ${text}` : text;
+}
+
+/** Lower-cases a label for the middle of an English sentence. Other languages keep it as written (German nouns). */
+export function lowerEn(text) {
+  return locale() === "en-US" ? text.toLowerCase() : text;
 }
 
 // Same labels and the same 1024 base as the rest of the app (the file box, the document reports): "139 KB" everywhere.
@@ -24,7 +50,7 @@ export function humanBytes(n) {
   let i = 0;
   while (v >= 1024 && i < UNITS.length - 1) { v /= 1024; i += 1; }
   const digits = i === 0 || v >= 100 ? 0 : v >= 10 ? 1 : 2;
-  return `${v.toFixed(digits)} ${UNITS[i]}`;
+  return `${fixed(v, digits)} ${UNITS[i]}`;
 }
 
 export function fmtDuration(seconds) {
@@ -32,7 +58,7 @@ export function fmtDuration(seconds) {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s - h * 3600 - m * 60;
-  const secText = sec.toFixed(s < 60 ? 2 : 0).padStart(s < 60 ? 5 : 2, "0");
+  const secText = fixed(sec, s < 60 ? 2 : 0).padStart(s < 60 ? 5 : 2, "0");
   if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${secText}`;
   return `${m}:${secText}`;
 }
@@ -41,14 +67,14 @@ export function fmtDuration(seconds) {
 export function fmtSeconds(seconds) {
   const s = Math.max(0, fin(seconds));
   if (s >= 60) return fmtDuration(s);
-  return `${s.toFixed(s < 10 ? 2 : 1)} s`;
+  return tr("{n} s", { n: fixed(s, s < 10 ? 2 : 1) });
 }
 
 /** Megapixels: one decimal from 10, two from 0.1, three below that, "<0.001" for icons. */
 export function fmtMegapixels(mp) {
   if (mp >= 10) return round(mp, 1);
   if (mp >= 0.1) return round(mp, 2);
-  return mp >= 0.001 ? round(mp, 3) : "<0.001";
+  return mp >= 0.001 ? round(mp, 3) : `<${dec(0.001, 3)}`;
 }
 
 /** "a" or "an" in front of a word or number by its first sound ("an 800 x 600", "a 1,500 x 1,000", "a HEIC", "an SVG"). */
@@ -206,7 +232,7 @@ const firstText = (...values) => values.find((v) => typeof v === "string" && v) 
 export function fileInfoOf(file, info) {
   const f = file || {};
   const i = info || {};
-  const name = firstText(f.name, i.name) || "untitled";
+  const name = firstText(f.name, i.name) || tr("untitled");
   return {
     name,
     size: Number.isFinite(f.size) ? f.size : fin(i.size),
@@ -219,7 +245,7 @@ export function fileInfoOf(file, info) {
 /** Share of the total as a percentage text: "48%", or "6.4%" below 10% so small shares do not read as zero. */
 export function shareText(part, total) {
   const share = total > 0 ? (part / total) * 100 : 0;
-  return `${share < 10 && share > 0 ? round(share, 1) : Math.round(share)}%`;
+  return `${share < 10 && share > 0 ? dec(share, 1) : Math.round(share)}%`;
 }
 
 /**
@@ -228,7 +254,7 @@ export function shareText(part, total) {
  * keeps drawing the total with `centerLabel`, which therefore always stays a true caption for the total (`unit`, e.g. "of pixels").
  * `name(item)` gives the short lower-case caption of a part (defaults to its label).
  */
-export function donutCentre(data, unit, name = (d) => d.label.toLowerCase()) {
+export function donutCentre(data, unit, name = (d) => lowerEn(d.label)) {
   const parts = data.filter((d) => d.value > 0);
   const total = parts.reduce((n, d) => n + d.value, 0);
   if (!parts.length) return { centerLabel: unit };
@@ -239,14 +265,14 @@ export function donutCentre(data, unit, name = (d) => d.label.toLowerCase()) {
 /** Deflate saving as text without rounding up to a claim: ">99.9%" instead of "100%" for a 2 GB run of zeros. */
 export function savedText(saved) {
   const pct = clamp(saved, 0, 1) * 100;
-  if (pct > 99.95) return ">99.9%";
-  return `${round(pct, pct >= 99 ? 1 : 0)}%`;
+  if (pct > 99.95) return `>${dec(99.9, 1)}%`;
+  return `${dec(pct, pct >= 99 ? 1 : 0)}%`;
 }
 
 /** The same saving as a KPI value: a number, or ">99.9" when it is above that. */
 export function savedValue(saved) {
   const pct = clamp(saved, 0, 1) * 100;
-  return pct > 99.95 ? ">99.9" : round(pct, 1);
+  return pct > 99.95 ? `>${dec(99.9, 1)}` : round(pct, 1);
 }
 
 /** The first of `ids` that exists among `sections`: the signature chart a report shows above the fold (`heroSection`). Undefined when none does. */

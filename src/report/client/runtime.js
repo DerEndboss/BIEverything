@@ -1,4 +1,4 @@
-/* global toNum, toDate, fmtDate, fmtCell, fmtNum, clip, lineChart, barChart, histogramChart, scatterChart */
+/* global tr, num, locale, toNum, toDate, fmtDate, fmtCell, fmtNum, clip, lineChart, barChart, histogramChart, scatterChart */
 /* Embedded client script of every exported report. Loaded as raw text and appended after format.js and the
    resizable chart modules (imports/exports stripped), so the format helpers and chart functions are in scope here.
    Everything is enhancement: the page is complete without this script. No storage, no network. */
@@ -33,7 +33,7 @@
   function syncTheme() {
     root.dataset.eff = effective();
     const btn = $("#bi-theme");
-    if (btn) btn.setAttribute("aria-label", root.dataset.eff === "dark" ? "Switch to light theme" : "Switch to dark theme");
+    if (btn) btn.setAttribute("aria-label", root.dataset.eff === "dark" ? tr("Switch to light theme") : tr("Switch to dark theme"));
   }
   function setTheme(t) {
     if (t !== "dark" && t !== "light" && t !== "auto") return;
@@ -252,7 +252,7 @@
     const sel = $(".gp-sel");
     if (sel) sel.value = g;
     const gc = $(".gc");
-    if (gc && sel) gc.textContent = `${Number(g) + 1} of ${sel.options.length}`;
+    if (gc && sel) gc.textContent = tr("{i} of {n}", { i: Number(g) + 1, n: sel.options.length });
     const list = $('[role="tablist"]');
     if (list) list.classList.toggle("solo", visibleTabs().length < 2);
   }
@@ -337,7 +337,7 @@
     insMore.addEventListener("click", () => {
       const open = insList.classList.toggle("is-collapsed") === false;
       insMore.setAttribute("aria-expanded", String(open));
-      insMore.textContent = open ? "Show fewer" : `Show all ${insList.children.length} findings`;
+      insMore.textContent = open ? tr("Show fewer") : tr("Show all {n} findings", { n: insList.children.length });
     });
   }
 
@@ -354,7 +354,7 @@
     viz.hidden = on;
     tv.hidden = !on;
     const label = $("span", btn);
-    if (label) label.textContent = on ? "Chart" : "Table";
+    if (label) label.textContent = on ? tr("Chart") : tr("Table");
     if (!on) resizeAll();
   });
 
@@ -396,7 +396,7 @@
   const PAGE = 25;
   const cmpFor = (type) => {
     if (type === "number") return (a, b) => a - b;
-    if (type === "string") return (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+    if (type === "string") return (a, b) => String(a).localeCompare(String(b), locale(), { numeric: true, sensitivity: "base" });
     return (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   };
   const sortValue = (type, v) => {
@@ -432,7 +432,7 @@
       const frag = doc.createDocumentFragment();
       const slice = st.idx.slice(st.page * PAGE, st.page * PAGE + PAGE);
       slice.forEach((ri) => {
-        const tr = doc.createElement("tr");
+        const line = doc.createElement("tr");
         cols.forEach((c) => {
           const v = sec.rows[ri][c.key];
           const td = mk("td", c.align);
@@ -447,27 +447,30 @@
             if (c.type === "number" || c.type === "date") td.classList.add("mono");
             if (text.length > 40) td.title = clip(text, 300);
           }
-          tr.appendChild(td);
+          line.appendChild(td);
         });
-        frag.appendChild(tr);
+        frag.appendChild(line);
       });
       if (!slice.length) {
-        const tr = doc.createElement("tr");
-        const td = mk("td", "tb-em", "No rows match your search.");
+        const line = doc.createElement("tr");
+        const td = mk("td", "tb-em", tr("No rows match your search."));
         td.colSpan = cols.length;
-        tr.appendChild(td);
-        frag.appendChild(tr);
+        line.appendChild(td);
+        frag.appendChild(line);
       }
       body.textContent = "";
       body.appendChild(frag);
     }
+    function rowsLine() {
+      const total = fmtNum(sec.rows.length);
+      if (!st.idx.length) return tr("No matches (of {total} rows)", { total });
+      const range = { from: fmtNum(st.page * PAGE + 1), to: fmtNum(Math.min(st.idx.length, (st.page + 1) * PAGE)), n: fmtNum(st.idx.length), total };
+      return st.idx.length === sec.rows.length ? tr("Rows {from}–{to} of {n}", range) : tr("Rows {from}–{to} of {n} (of {total})", range);
+    }
     function refresh() {
       drawRows();
-      const from = st.idx.length ? st.page * PAGE + 1 : 0;
-      const to = Math.min(st.idx.length, (st.page + 1) * PAGE);
-      const filtered = st.idx.length !== sec.rows.length ? ` (of ${fmtNum(sec.rows.length)})` : "";
-      info.textContent = st.idx.length ? `Rows ${fmtNum(from)}–${fmtNum(to)} of ${fmtNum(st.idx.length)}${filtered}` : `No matches (of ${fmtNum(sec.rows.length)} rows)`;
-      pageInfo.textContent = `Page ${st.page + 1} of ${pages()}`;
+      info.textContent = rowsLine();
+      pageInfo.textContent = tr("Page {page} of {pages}", { page: st.page + 1, pages: pages() });
       prev.disabled = st.page === 0;
       next.disabled = st.page >= pages() - 1;
     }
@@ -543,7 +546,7 @@
     const step = (now) => {
       const p = Math.max(0, Math.min(1, (now - t0) / dur));
       const v = to * (1 - (1 - p) ** 3);
-      el.textContent = p >= 1 ? final : v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+      el.textContent = p >= 1 ? final : num(v, { minimumFractionDigits: dec, maximumFractionDigits: dec });
       if (p < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);

@@ -1,7 +1,8 @@
 // Report sections for any list of archive entries (ZIP, TAR, GZ, OOXML/ODF packages).
 
 import { section } from "../../core/profile.js";
-import { fmtInt, fmtBytes, fmtPct, kpi, safeDiv, fileExt, baseName, truncate, plural, sizeChange } from "./util.js";
+import { tr, trn, msg } from "../../i18n/core.js";
+import { fmtInt, fmtBytes, fmtPct, dec, kpi, safeDiv, fileExt, baseName, truncate, sizeChange } from "./util.js";
 import { barFocus, leadCentre } from "./signature.js";
 
 const CATEGORY_EXTS = {
@@ -15,6 +16,15 @@ const CATEGORY_EXTS = {
   "Binaries & libs": "exe dll so dylib class dex o a bin wasm lib pyc pyd node obj",
   Fonts: "ttf otf woff woff2 eot",
 };
+
+// Category names are ids (map keys, grouping); they are translated where they are shown.
+const CATEGORY_LABEL = {
+  Code: msg("Code"), "Web & style": msg("Web & style"), Images: msg("Images"), "Audio & video": msg("Audio & video"), Documents: msg("Documents"), Data: msg("Data"),
+  Archives: msg("Archives"), "Binaries & libs": msg("Binaries & libs"), Fonts: msg("Fonts"), "No extension": msg("No extension"), Other: msg("Other"),
+};
+const catName = (cat) => tr(CATEGORY_LABEL[cat] || cat);
+const NO_EXT = "(none)";
+const extName = (ext) => (ext === NO_EXT ? tr("(none)") : ext);
 
 const EXT_TO_CATEGORY = new Map();
 for (const [cat, list] of Object.entries(CATEGORY_EXTS)) for (const e of list.split(" ")) EXT_TO_CATEGORY.set(e, cat);
@@ -59,7 +69,7 @@ export function summarize(entries) {
     const row = byCat.get(c) || { size: 0, packed: 0, count: 0 };
     row.size += e.size; row.packed += e.csize ?? 0; row.count++;
     byCat.set(c, row);
-    const x = fileExt(e.name) || "(none)";
+    const x = fileExt(e.name) || NO_EXT;
     byExt.set(x, (byExt.get(x) || 0) + 1);
   }
   const maxPathDepth = files.reduce((m, e) => Math.max(m, e.name.split("/").filter(Boolean).length), 0);
@@ -106,7 +116,7 @@ function toTree(node, budget, depth = 0) {
     kept.push(toTree(k, budget, depth + 1));
   }
   const rest = kids.slice(kept.length);
-  if (rest.length) kept.push({ name: `+${rest.length} more (${fmtBytes(rest.reduce((a, k) => a + k.total, 0))})`, value: rest.reduce((a, k) => a + k.total, 0) });
+  if (rest.length) kept.push({ name: tr("+{n} more ({size})", { n: rest.length, size: fmtBytes(rest.reduce((a, k) => a + k.total, 0)) }), value: rest.reduce((a, k) => a + k.total, 0) });
   out.children = kept;
   return out;
 }
@@ -157,76 +167,76 @@ function treemapNodes(files) {
     const groups = folderView(files);
     if (groups) {
       return [...groups.entries()].filter(([, g]) => g.size > 0)
-        .map(([key, g]) => ({ label: `${truncate(key || "(top level)", 48)}${key ? "/" : ""}`, value: g.size, group: dominantCategory(g.byCat) }));
+        .map(([key, g]) => ({ label: `${truncate(key || tr("(top level)"), 48)}${key ? "/" : ""}`, value: g.size, group: catName(dominantCategory(g.byCat)) }));
     }
   }
   const sorted = [...files].sort((a, b) => b.size - a.size);
   const top = sorted.slice(0, MAX_TILES);
-  const nodes = top.filter((e) => e.size > 0).map((e) => ({ label: truncate(e.name, 60), value: e.size, group: categoryOf(e.name) }));
+  const nodes = top.filter((e) => e.size > 0).map((e) => ({ label: truncate(e.name, 60), value: e.size, group: catName(categoryOf(e.name)) }));
   const rest = sorted.slice(MAX_TILES);
   const sum = rest.reduce((a, e) => a + e.size, 0);
-  if (sum > 0) nodes.push({ label: `${fmtInt(rest.length)} smaller files`, value: sum, group: "Other" });
+  if (sum > 0) nodes.push({ label: tr("{n} smaller files", { n: fmtInt(rest.length) }), value: sum, group: catName("Other") });
   return nodes;
 }
 
 function ratioText(total, packed) {
-  if (packed <= 0 || total <= 0) return "n/a";
+  if (packed <= 0 || total <= 0) return tr("n/a");
   const r = total / packed;
-  return `${r >= 10 ? r.toFixed(0) : r.toFixed(2)}×`;
+  return `${dec(r, r >= 10 ? 0 : 2)}×`;
 }
 
 function compressionKpi(sum, containerSize) {
   const ok = containerSize > 0 && sum.total > 0;
   const change = ok ? sizeChange(sum.total, containerSize) : "";
-  const hint = !ok ? undefined : sum.total >= containerSize ? `${fmtPct(1 - containerSize / sum.total)} saved; file bytes only` : change;
-  return kpi("Compression", ratioText(sum.total, containerSize), { hint });
+  const hint = !ok ? undefined : sum.total >= containerSize ? tr("{pct} saved; file bytes only", { pct: fmtPct(1 - containerSize / sum.total) }) : change;
+  return kpi(tr("Compression"), ratioText(sum.total, containerSize), { hint });
 }
 
 export function archiveKpis(sum, { containerSize, nestedDepth, compressed = true, lowerBound = false }) {
   const bound = lowerBound ? "\u2265 " : "";
   const items = [
-    kpi("Files", sum.files.length),
-    kpi("Folders", sum.dirs, { hint: "from the file paths" }),
-    kpi("Unpacked size", `${bound}${fmtBytes(sum.total)}`, { hint: lowerBound ? "only what could be read" : "file contents only" }),
-    kpi("Archive size", fmtBytes(containerSize)),
+    kpi(tr("Files"), sum.files.length),
+    kpi(tr("Folders"), sum.dirs, { hint: tr("from the file paths") }),
+    kpi(tr("Unpacked size"), `${bound}${fmtBytes(sum.total)}`, { hint: lowerBound ? tr("only what could be read") : tr("file contents only") }),
+    kpi(tr("Archive size"), fmtBytes(containerSize)),
   ];
   if (compressed) items.push(compressionKpi(sum, containerSize));
   const big = [...sum.files].sort((a, b) => b.size - a.size)[0];
-  if (big) items.push(kpi("Largest file", fmtBytes(big.size), { hint: truncate(baseName(big.name), 40) }));
-  items.push(kpi("Nested archives", nestedDepth, { hint: "levels of archives inside archives" }));
+  if (big) items.push(kpi(tr("Largest file"), fmtBytes(big.size), { hint: truncate(baseName(big.name), 40) }));
+  items.push(kpi(tr("Nested archives"), nestedDepth, { hint: tr("levels of archives inside archives") }));
   return items;
 }
 
 function categoryDonut(sum) {
-  const data = [...sum.byCat.entries()].sort((a, b) => b[1].size - a[1].size).map(([label, v]) => ({ label, value: v.size }));
-  return section("donut", "a-types", "What the bytes are", { span: 4, data, unit: "bytes", centerLabel: leadCentre(data, "of file contents"), subtitle: "Unpacked size by file type" });
+  const data = [...sum.byCat.entries()].sort((a, b) => b[1].size - a[1].size).map(([cat, v]) => ({ label: catName(cat), value: v.size }));
+  return section("donut", "a-types", tr("What the bytes are"), { span: 4, data, unit: "bytes", centerLabel: leadCentre(data, tr("of file contents")), subtitle: tr("Unpacked size by file type") });
 }
 
 function extBars(sum) {
-  const data = [...sum.byExt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([label, value]) => ({ label, value }));
-  return section("bar", "a-exts", "Files by extension", { span: 4, orientation: "h", data, valueLabel: "files", focus: barFocus(data) });
+  const data = [...sum.byExt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([ext, value]) => ({ label: extName(ext), value }));
+  return section("bar", "a-exts", tr("Files by extension"), { span: 4, orientation: "h", data, valueLabel: tr("files"), focus: barFocus(data) });
 }
 
 function ratioBars(sum) {
   const data = [...sum.byCat.entries()]
     .filter(([, v]) => v.packed > 0 && v.size > 0)
-    .map(([label, v]) => ({ label, value: Number((v.size / v.packed).toFixed(2)) }))
+    .map(([cat, v]) => ({ label: catName(cat), value: Number((v.size / v.packed).toFixed(2)) }))
     .sort((a, b) => b.value - a.value);
   if (data.length < 2) return null;
-  return section("bar", "a-ratio", "Compression by type", { span: 4, orientation: "h", data, valueLabel: "× smaller", focus: barFocus(data) });
+  return section("bar", "a-ratio", tr("Compression by type"), { span: 4, orientation: "h", data, valueLabel: tr("× smaller"), focus: barFocus(data) });
 }
 
 const SIZE_BUCKETS = [
-  ["under 1 KB", 1024], ["1 to 10 KB", 10 * 1024], ["10 to 100 KB", 100 * 1024],
-  ["100 KB to 1 MB", 1024 * 1024], ["1 to 10 MB", 10 * 1024 * 1024], ["over 10 MB", Infinity],
+  [msg("under 1 KB"), 1024], [msg("1 to 10 KB"), 10 * 1024], [msg("10 to 100 KB"), 100 * 1024],
+  [msg("100 KB to 1 MB"), 1024 * 1024], [msg("1 to 10 MB"), 10 * 1024 * 1024], [msg("over 10 MB"), Infinity],
 ];
 
 function sizeDistribution(files) {
   if (files.length < 5) return null;
   const counts = SIZE_BUCKETS.map(() => 0);
   for (const e of files) counts[SIZE_BUCKETS.findIndex(([, max]) => e.size < max)]++;
-  const data = SIZE_BUCKETS.map(([label], i) => ({ label, value: counts[i] })).filter((d) => d.value > 0);
-  return section("bar", "a-sizes", "File size distribution", { span: 4, orientation: "h", data, valueLabel: "files", subtitle: "Files per size class, by unpacked size", focus: barFocus(data) });
+  const data = SIZE_BUCKETS.map(([label], i) => ({ label: tr(label), value: counts[i] })).filter((d) => d.value > 0);
+  return section("bar", "a-sizes", tr("File size distribution"), { span: 4, orientation: "h", data, valueLabel: tr("files"), subtitle: tr("Files per size class, by unpacked size"), focus: barFocus(data) });
 }
 
 function topFolders(files) {
@@ -238,36 +248,40 @@ function topFolders(files) {
   }
   if (bySize.size < 2) return null;
   const data = [...bySize.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([label, value]) => ({ label: `${truncate(label, 30)}/`, value }));
-  return section("bar", "a-folders", "Largest top-level folders", { span: 4, orientation: "h", data, unit: "bytes", valueLabel: "bytes", subtitle: "Unpacked bytes per first-level folder", focus: barFocus(data) });
+  return section("bar", "a-folders", tr("Largest top-level folders"), { span: 4, orientation: "h", data, unit: "bytes", valueLabel: tr("bytes"), subtitle: tr("Unpacked bytes per first-level folder"), focus: barFocus(data) });
 }
 
 function biggestTable(files, hasPacked) {
   const rows = [...files].sort((a, b) => b.size - a.size).slice(0, 25).map((e) => ({
-    name: e.name, size: e.size, packed: e.csize ?? null, ratio: e.csize ? Number((e.size / e.csize).toFixed(2)) : null, type: categoryOf(e.name),
+    name: e.name, size: e.size, packed: e.csize ?? null, ratio: e.csize ? Number((e.size / e.csize).toFixed(2)) : null, type: catName(categoryOf(e.name)),
   }));
   const columns = [
-    { key: "name", label: "File", type: "string" },
-    { key: "size", label: "Size (B)", type: "number", align: "right" },
+    { key: "name", label: tr("File"), type: "string" },
+    { key: "size", label: tr("Size (B)"), type: "number", align: "right" },
   ];
-  if (hasPacked) columns.push({ key: "packed", label: "Packed (B)", type: "number", align: "right" }, { key: "ratio", label: "Ratio", type: "number", align: "right" });
-  columns.push({ key: "type", label: "Type", type: "string" });
-  return section("table", "a-biggest", "Biggest files", {
-    span: 12, columns, rows, totalRows: files.length, note: files.length > 25 ? `Top 25 of ${fmtInt(files.length)} files by unpacked size.` : undefined,
+  if (hasPacked) columns.push({ key: "packed", label: tr("Packed (B)"), type: "number", align: "right" }, { key: "ratio", label: tr("Ratio"), type: "number", align: "right" });
+  columns.push({ key: "type", label: tr("Type"), type: "string" });
+  return section("table", "a-biggest", tr("Biggest files"), {
+    span: 12, columns, rows, totalRows: files.length, note: files.length > 25 ? tr("Top 25 of {n} files by unpacked size.", { n: fmtInt(files.length) }) : undefined,
   });
+}
+
+function treemapSection(files) {
+  const nodes = treemapNodes(files);
+  if (nodes.length === 0) return [];
+  const topLevel = tr("(top level)");
+  const byFolder = nodes.some((n) => n.label.endsWith("/") || n.label === topLevel);
+  return [section("treemap", "a-treemap", tr("Where the bytes live"), { span: 12, nodes, unit: "bytes", subtitle: byFolder ? tr("Folders sized by the bytes inside them, coloured by their main file type.") : tr("Largest files, coloured by type.") })];
 }
 
 /** Full archive section set. `opts`: {containerSize, rootName, nestedDepth, extra: Section[]} */
 export function archiveSections(entries, opts) {
   const sum = summarize(entries);
-  const out = [section("kpis", "a-kpis", "Archive at a glance", { span: 12, items: archiveKpis(sum, opts) })];
+  const out = [section("kpis", "a-kpis", tr("Archive at a glance"), { span: 12, items: archiveKpis(sum, opts) })];
   if (sum.files.length > 0) {
-    const nestedNote = sum.nested.length > 0 ? " Includes the files inside nested archives." : "";
-    const nodes = treemapNodes(sum.files);
-    if (nodes.length) {
-      const byFolder = nodes.some((n) => n.label.endsWith("/") || n.label === "(top level)");
-      out.push(section("treemap", "a-treemap", "Where the bytes live", { span: 12, nodes, unit: "bytes", subtitle: byFolder ? "Folders sized by the bytes inside them, coloured by their main file type." : "Largest files, coloured by type." }));
-    }
-    out.push(section("tree", "a-tree", "File tree", { span: 8, unit: "bytes", root: fileTree(entries, opts.rootName), subtitle: `Folders sized by everything inside them.${nestedNote}` }));
+    const subtitle = sum.nested.length > 0 ? tr("Folders sized by everything inside them. Includes the files inside nested archives.") : tr("Folders sized by everything inside them.");
+    out.push(...treemapSection(sum.files));
+    out.push(section("tree", "a-tree", tr("File tree"), { span: 8, unit: "bytes", root: fileTree(entries, opts.rootName), subtitle }));
     out.push(categoryDonut(sum), extBars(sum));
     const rb = ratioBars(sum);
     for (const extra of [rb, sizeDistribution(sum.files), topFolders(sum.files)]) if (extra) out.push(extra);
@@ -281,12 +295,12 @@ function sizeInsights(sum, containerSize, compressed) {
   const out = [];
   if (compressed && sum.total > 0 && containerSize > 0) {
     const change = sizeChange(sum.total, containerSize);
-    out.push({ text: `${fmtBytes(sum.total)} of file contents packed into ${fmtBytes(containerSize)}: ${change}.`, tone: "info" });
+    out.push({ text: tr("{total} of file contents packed into {packed}: {change}.", { total: fmtBytes(sum.total), packed: fmtBytes(containerSize), change }), tone: "info" });
   }
   const biggest = [...sum.files].sort((a, b) => b.size - a.size)[0];
   if (biggest && sum.total > 0 && sum.files.length > 1) {
     const share = biggest.size / sum.total;
-    if (share >= 0.01) out.push({ text: `The biggest file (${baseName(biggest.name)}) is ${fmtPct(share)} of all file contents.`, tone: "info" });
+    if (share >= 0.01) out.push({ text: tr("The biggest file ({name}) is {share} of all file contents.", { name: baseName(biggest.name), share: fmtPct(share) }), tone: "info" });
   }
   return out;
 }
@@ -294,21 +308,21 @@ function sizeInsights(sum, containerSize, compressed) {
 function nameInsights(sum) {
   const out = [];
   const junk = sum.files.filter((e) => JUNK.test(e.name)).length;
-  if (junk > 0) out.push({ text: `${plural(junk, "junk file")} (.DS_Store, __MACOSX, Thumbs.db or .git) inside.`, tone: "warning" });
+  if (junk > 0) out.push({ text: trn(junk, "{n} junk file (.DS_Store, __MACOSX, Thumbs.db or .git) inside.", "{n} junk files (.DS_Store, __MACOSX, Thumbs.db or .git) inside.", { n: fmtInt(junk) }), tone: "warning" });
   const zero = sum.files.filter((e) => e.size === 0).length;
-  if (zero > 0) out.push({ text: `${plural(zero, "zero-byte file")}.`, tone: "info" });
-  if (sum.files.some((e) => /(^|\/)node_modules\//.test(e.name))) out.push({ text: "Contains a node_modules folder.", tone: "fun" });
+  if (zero > 0) out.push({ text: trn(zero, "{n} zero-byte file.", "{n} zero-byte files.", { n: fmtInt(zero) }), tone: "info" });
+  if (sum.files.some((e) => /(^|\/)node_modules\//.test(e.name))) out.push({ text: tr("Contains a node_modules folder."), tone: "fun" });
   const dupes = dupBaseNames(sum.files);
-  if (dupes > 0) out.push({ text: `${plural(dupes, "file name")} ${dupes === 1 ? "appears" : "appear"} more than once in different folders.`, tone: "info" });
+  if (dupes > 0) out.push({ text: trn(dupes, "{n} file name appears more than once in different folders.", "{n} file names appear more than once in different folders.", { n: fmtInt(dupes) }), tone: "info" });
   return out;
 }
 
 function stateInsights(sum) {
   const out = [];
-  if (sum.encrypted > 0) out.push({ text: `${plural(sum.encrypted, "file")} ${sum.encrypted === 1 ? "is" : "are"} password protected: names and sizes are readable, the contents were not opened.`, tone: "warning" });
-  if (sum.partial > 0) out.push({ text: `${plural(sum.partial, "file")} ${sum.partial === 1 ? "is" : "are"} cut off: only the bytes that exist in this file are counted.`, tone: "warning" });
-  if (sum.nested.length > 0) out.push({ text: `${plural(sum.nested.length, "file")} found inside nested archives (${fmtBytes(sum.nestedBytes)}); the totals and charts above leave them out, the file tree includes them.`, tone: "info" });
-  if (sum.dates) out.push({ text: `File dates run from ${new Date(sum.dates.oldest).toISOString().slice(0, 10)} to ${new Date(sum.dates.newest).toISOString().slice(0, 10)}.`, tone: "info" });
+  if (sum.encrypted > 0) out.push({ text: trn(sum.encrypted, "{n} file is password protected: names and sizes are readable, the contents were not opened.", "{n} files are password protected: names and sizes are readable, the contents were not opened.", { n: fmtInt(sum.encrypted) }), tone: "warning" });
+  if (sum.partial > 0) out.push({ text: trn(sum.partial, "{n} file is cut off: only the bytes that exist in this file are counted.", "{n} files are cut off: only the bytes that exist in this file are counted.", { n: fmtInt(sum.partial) }), tone: "warning" });
+  if (sum.nested.length > 0) out.push({ text: trn(sum.nested.length, "{n} file found inside nested archives ({size}); the totals and charts above leave them out, the file tree includes them.", "{n} files found inside nested archives ({size}); the totals and charts above leave them out, the file tree includes them.", { n: fmtInt(sum.nested.length), size: fmtBytes(sum.nestedBytes) }), tone: "info" });
+  if (sum.dates) out.push({ text: tr("File dates run from {from} to {to}.", { from: new Date(sum.dates.oldest).toISOString().slice(0, 10), to: new Date(sum.dates.newest).toISOString().slice(0, 10) }), tone: "info" });
   return out;
 }
 

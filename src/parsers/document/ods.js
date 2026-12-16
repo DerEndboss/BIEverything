@@ -2,10 +2,11 @@
 
 import { strFromU8 } from "fflate";
 import { section } from "../../core/profile.js";
+import { tr, trn, getLang } from "../../i18n/core.js";
 import { inflateEntry } from "./archiveList.js";
 import { odfParagraphs } from "./officeXml.js";
 import { decodeEntities } from "./markup.js";
-import { fmtInt, plural, attempt, progress, MB } from "./util.js";
+import { fmtInt, attempt, progress, MB } from "./util.js";
 
 const MAX_CONTENT = 96 * MB;
 const MAX_ROWS = 500000;
@@ -72,7 +73,7 @@ function sheetsOf(content) {
     const end = content.indexOf("</table:table>", pos);
     if (end === -1) break;
     const head = content.slice(pos, content.indexOf(">", pos) + 1);
-    out.push({ name: attr(head, "table:name") || `Sheet ${out.length + 1}`, xml: content.slice(pos, end) });
+    out.push({ name: attr(head, "table:name") || tr("Sheet {n}", { n: out.length + 1 }), xml: content.slice(pos, end) });
     pos = content.indexOf("<table:table ", end);
   }
   return out;
@@ -91,27 +92,43 @@ function cellCount(rows) {
   return rows.reduce((a, r) => a + r.filter((c) => c !== "").length, 0);
 }
 
-function notReadable(file, why, sheetCount = 0) {
+function emptyWording(sheetCount) {
+  if (sheetCount === 0) return { headline: tr("This OpenDocument spreadsheet holds no readable cell data (no sheet was found)."), body: tr("The file is a valid package, but no sheet was found.") };
+  const vars = { n: fmtInt(sheetCount) };
   return {
-    kind: "archive", title: file.name, subtitle: "OpenDocument spreadsheet · no cell data",
-    headline: `This OpenDocument spreadsheet holds no readable cell data (${why}).`,
-    insights: [
-      { text: `${plural(sheetCount, "sheet")} found, with 0 cells that hold a value.`, tone: "info" },
-      { text: "Only cell values are read; an empty grid of formatted cells has nothing to chart.", tone: "info" },
-      { text: "Nothing was invented: the numbers above are what content.xml holds.", tone: "info" },
-    ],
-    tabs: [{ id: "story", title: "Overview", sections: [section("callout", "ods-empty", "No cell data", { span: 12, tone: "empty", headline: "No cells to chart.", body: `The file is a valid package, but ${why}.` })] }],
-    notes: ["Only the cell values stored in content.xml are read; formulas appear as their last calculated result."],
+    headline: trn(sheetCount, "This OpenDocument spreadsheet holds no readable cell data ({n} sheet found, all empty).", "This OpenDocument spreadsheet holds no readable cell data ({n} sheets found, all empty).", vars),
+    body: trn(sheetCount, "The file is a valid package, but {n} sheet found, all empty.", "The file is a valid package, but {n} sheets found, all empty.", vars),
   };
 }
 
-function adapt(partial, file, main, sheets, rows) {
+function notReadable(file, sheetCount = 0) {
+  const { headline, body } = emptyWording(sheetCount);
+  return {
+    kind: "archive", title: file.name, subtitle: tr("OpenDocument spreadsheet · no cell data"), headline,
+    insights: [
+      { text: trn(sheetCount, "{n} sheet found, with 0 cells that hold a value.", "{n} sheets found, with 0 cells that hold a value.", { n: fmtInt(sheetCount) }), tone: "info" },
+      { text: tr("Only cell values are read; an empty grid of formatted cells has nothing to chart."), tone: "info" },
+      { text: tr("Nothing was invented: the numbers above are what content.xml holds."), tone: "info" },
+    ],
+    tabs: [{ id: "story", title: tr("Overview"), sections: [section("callout", "ods-empty", tr("No cell data"), { span: 12, tone: "empty", headline: tr("No cells to chart."), body })] }],
+    notes: [tr("Only the cell values stored in content.xml are read; formulas appear as their last calculated result.")],
+  };
+}
+
+function analysedNote(main, sheets) {
   const others = sheets.length - 1;
-  const skip = `; the other ${plural(others, "sheet")} (${sheets.filter((s) => s !== main).slice(0, 6).map((s) => s.name).join(", ")}) ${others === 1 ? "was" : "were"} not`;
-  const notes = [`Sheet "${main.name}" was analysed${others > 0 ? skip : ""}.`,
-    "Cell values come from content.xml; formulas appear as their last calculated result. Dates and numbers keep their stored form.", ...(partial.notes || [])];
-  if (rows.length >= MAX_ROWS) notes.push(`Only the first ${fmtInt(MAX_ROWS)} rows were read.`);
-  const subtitle = String(partial.subtitle || "").replace(/^CSV\b/i, "OpenDocument spreadsheet");
+  if (others <= 0) return tr("Sheet \"{name}\" was analysed.", { name: main.name });
+  const names = sheets.filter((s) => s !== main).slice(0, 6).map((s) => s.name).join(tr(", "));
+  return trn(others, "Sheet \"{name}\" was analysed; the other {n} sheet ({names}) was not.", "Sheet \"{name}\" was analysed; the other {n} sheets ({names}) were not.", { name: main.name, names, n: fmtInt(others) });
+}
+
+function adapt(partial, file, main, sheets, rows) {
+  const notes = [analysedNote(main, sheets),
+    tr("Cell values come from content.xml; formulas appear as their last calculated result. Dates and numbers keep their stored form."), ...(partial.notes || [])];
+  if (rows.length >= MAX_ROWS) notes.push(tr("Only the first {n} rows were read.", { n: fmtInt(MAX_ROWS) }));
+  // the table parser names its input "CSV"; outside English that name may be part of a compound, so the whole first segment goes
+  const csvName = getLang() === "en" ? /^CSV\b/i : /^CSV[^·]*?(?= ·|$)/i;
+  const subtitle = String(partial.subtitle || "").replace(csvName, tr("OpenDocument spreadsheet"));
   return { ...partial, title: file.name, subtitle, notes };
 }
 
@@ -120,15 +137,15 @@ export async function analyzeSpreadsheetPackage(file, bytes, entries, ctx, fallb
   const entry = entries.find((e) => e.name === "content.xml");
   if (!entry || entry.size > MAX_CONTENT) {
     const p = fallback();
-    p.notes = [...(p.notes || []), "The sheet data (content.xml) is missing or over the 96 MB read limit, so no cells were read."];
+    p.notes = [...(p.notes || []), tr("The sheet data (content.xml) is missing or over the 96 MB read limit, so no cells were read.")];
     return p;
   }
-  progress(ctx, 0.3, "Reading spreadsheet cells", {});
+  progress(ctx, 0.3, tr("Reading spreadsheet cells"), {});
   const content = attempt(() => strFromU8(inflateEntry(bytes, "content.xml") || new Uint8Array()), "");
   const sheets = sheetsOf(content).map((s) => ({ ...s, rows: rowsOfSheet(s.xml) }));
-  if (sheets.length === 0) return notReadable(file, "no sheet was found", 0);
+  if (sheets.length === 0) return notReadable(file, 0);
   const main = sheets.reduce((best, s) => (cellCount(s.rows) > cellCount(best.rows) ? s : best), sheets[0]);
-  if (cellCount(main.rows) === 0) return notReadable(file, `${plural(sheets.length, "sheet")} found, all empty`, sheets.length);
+  if (cellCount(main.rows) === 0) return notReadable(file, sheets.length);
   const { analyzeTabular } = await import("../tabular.js");
   const base = file.name.replace(/\.[^.]+$/, "") || "sheet";
   const csv = new File([toCsv(main.rows)], `${base}.csv`, { lastModified: file.lastModified });

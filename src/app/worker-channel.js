@@ -1,4 +1,5 @@
 import { abortError } from "../core/analyze-steps.js";
+import { getLang } from "../i18n/core.js";
 
 /** True when a module Worker can be created here (false in jsdom and very old browsers). */
 export function canUseWorker() {
@@ -73,7 +74,7 @@ export function createWorkerChannel() {
       w.addEventListener("messageerror", onError);
       if (signal) signal.addEventListener("abort", onAbort, { once: true });
       try {
-        w.postMessage({ id, ...message });
+        w.postMessage({ id, lang: getLang(), ...message });
       } catch (cause) {
         cleanup();
         reject(workerFailure(cause.message));

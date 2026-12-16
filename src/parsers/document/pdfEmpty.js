@@ -1,7 +1,8 @@
 // The "emptiness report": a PDF without text (blank, scanned, or image-only) measured honestly.
 
 import { section } from "../../core/profile.js";
-import { fmtInt, fmtBytes, kpi, plural } from "./util.js";
+import { tr, trn, num } from "../../i18n/core.js";
+import { fmtInt, fmtBytes, fmtDuration, kpi } from "./util.js";
 import { metaPairs } from "./pdfMeta.js";
 import { fmtPaper } from "./pdfSections.js";
 
@@ -10,39 +11,44 @@ function imageCount(ex, raw, pages) {
   return ex.opPages >= pages ? ex.images : Math.max(ex.images, raw.images);
 }
 
+const pagesText = (n) => trn(n, "{n} page", "{n} pages", { n: fmtInt(n) });
+const imagesText = (n) => trn(n, "{n} image", "{n} images", { n: fmtInt(n) });
+
 /** `images` is the count shown in the Images tile. A scan is images and no text layer: it needs OCR, never claimed as fact. */
 export function emptyHeadline(pages, images = 0) {
-  if (pages === 0) return "This PDF has 0 pages. It is a container around nothing.";
-  if (images >= pages) return `This looks like a scan: ${plural(pages, "page")}, ${plural(images, "image")}, 0 words of text layer. It needs OCR to be read.`;
-  if (images > 0) return `This PDF has ${plural(pages, "page")} and ${plural(images, "image")}, but 0 words of text. Here is the forensic evidence.`;
-  return `This PDF has ${plural(pages, "page")} and 0 words. Here is the forensic evidence.`;
+  if (pages === 0) return tr("This PDF has 0 pages. It is a container around nothing.");
+  const vars = { pages: pagesText(pages), images: imagesText(images) };
+  if (images >= pages) return tr("This looks like a scan: {pages}, {images}, 0 words of text layer. It needs OCR to be read.", vars);
+  if (images > 0) return tr("This PDF has {pages} and {images}, but 0 words of text. Here is the forensic evidence.", vars);
+  return tr("This PDF has {pages} and 0 words. Here is the forensic evidence.", vars);
 }
 
 /** The callout headline says something new instead of repeating the hero. */
 function verdictHeadline(pages, images = 0) {
-  if (pages === 0) return "Zero pages, zero everything.";
-  if (images > 0) return pages === 1 ? "No text. On the only page." : "No text. On every page.";
-  return pages === 1 ? "Zero. On the only page." : "Zero. On every page.";
+  if (pages === 0) return tr("Zero pages, zero everything.");
+  if (images > 0) return pages === 1 ? tr("No text. On the only page.") : tr("No text. On every page.");
+  return pages === 1 ? tr("Zero. On the only page.") : tr("Zero. On every page.");
 }
 
 function verdict(pages, ex, raw) {
   const images = imageCount(ex, raw, pages);
-  if (pages === 0) return { tone: "empty", body: "The document structure is valid but lists no pages, so there is nothing to draw and nothing to read." };
+  if (pages === 0) return { tone: "empty", body: tr("The document structure is valid but lists no pages, so there is nothing to draw and nothing to read.") };
   if (images > 0) {
     return {
       tone: "fun",
-      body: `There is no text layer at all, but the file carries ${plural(images, "image")}. That is what a scan looks like: pictures of words instead of words. Reading it would need OCR, which this tool does not do (and will not pretend to).`,
+      body: trn(images, "There is no text layer at all, but the file carries {n} image. That is what a scan looks like: pictures of words instead of words. Reading it would need OCR, which this tool does not do (and will not pretend to).", "There is no text layer at all, but the file carries {n} images. That is what a scan looks like: pictures of words instead of words. Reading it would need OCR, which this tool does not do (and will not pretend to).", { n: fmtInt(images) }),
     };
   }
-  return { tone: "fun", body: `No text, no images, no annotations: as far as the file structure can tell, ${pages === 1 ? "the page is" : "the pages are"} simply blank.` };
+  const body = pages === 1 ? tr("No text, no images, no annotations: as far as the file structure can tell, the page is simply blank.") : tr("No text, no images, no annotations: as far as the file structure can tell, the pages are simply blank.");
+  return { tone: "fun", body };
 }
 
 function zeroKpis(ex, raw, pages) {
   const images = imageCount(ex, raw, pages);
   return [
-    kpi("Pages", pages), kpi("Words", 0), kpi("Characters", 0), kpi("Tables", 0), kpi("Reading time", "0 min"),
-    kpi("Images", images), kpi("Links", ex.links), kpi("Fonts used on pages", ex.fonts.size),
-    kpi("Annotations", [...ex.annots.values()].reduce((a, b) => a + b, 0)),
+    kpi(tr("Pages"), pages), kpi(tr("Words"), 0), kpi(tr("Characters"), 0), kpi(tr("Tables"), 0), kpi(tr("Reading time"), fmtDuration(0)),
+    kpi(tr("Images"), images), kpi(tr("Links"), ex.links), kpi(tr("Fonts used on pages"), ex.fonts.size),
+    kpi(tr("Annotations"), [...ex.annots.values()].reduce((a, b) => a + b, 0)),
   ];
 }
 
@@ -52,20 +58,33 @@ function streamShare(raw, fileSize) {
   return percentSplit([stream, Math.max(0, fileSize - stream)])[0];
 }
 
-function anatomy(ex, raw, info, pages, fileSize) {
+function pagePairs(ex) {
   const first = ex.pages.find((p) => p.size);
-  const pairs = [
-    { k: "Page size", v: first ? fmtPaper(first.size) : "" },
-    { k: "Matches A4", v: first ? (first.size.a4 ? "yes (within 2 mm)" : "no") : "" },
-    ...metaPairs(info, raw),
-    { k: "Objects in file", v: raw.scanned ? fmtInt(raw.objects) : "" },
-    { k: "Bytes per page", v: pages > 0 ? fmtBytes(fileSize / pages) : "" },
-    { k: "Stream data", v: raw.scanned ? `${fmtBytes(raw.streamBytes)} (${streamShare(raw, fileSize)}% of the file)` : "" },
-    { k: "Compressed streams", v: raw.scanned ? `${fmtInt(raw.flate)} Flate-compressed of ${fmtInt(raw.streams)}` : "" },
-    { k: "Object streams", v: raw.scanned && raw.objStreams ? fmtInt(raw.objStreams) : "" },
-    { k: "File size", v: fmtBytes(fileSize) },
+  if (!first) return [];
+  return [{ k: tr("Page size"), v: fmtPaper(first.size) }, { k: tr("Matches A4"), v: first.size.a4 ? tr("yes (within 2 mm)") : tr("no") }];
+}
+
+function rawPairs(raw, fileSize) {
+  if (!raw.scanned) return { objects: [], streams: [] };
+  const share = num(streamShare(raw, fileSize), { maximumFractionDigits: 3 });
+  const streams = [
+    { k: tr("Stream data"), v: tr("{size} ({share}% of the file)", { size: fmtBytes(raw.streamBytes), share }) },
+    { k: tr("Compressed streams"), v: tr("{flate} Flate-compressed of {streams}", { flate: fmtInt(raw.flate), streams: fmtInt(raw.streams) }) },
   ];
-  return pairs.filter((p) => p.v !== "");
+  if (raw.objStreams) streams.push({ k: tr("Object streams"), v: fmtInt(raw.objStreams) });
+  return { objects: [{ k: tr("Objects in file"), v: fmtInt(raw.objects) }], streams };
+}
+
+function anatomy(ex, raw, info, pages, fileSize) {
+  const facts = rawPairs(raw, fileSize);
+  return [
+    ...pagePairs(ex),
+    ...metaPairs(info, raw),
+    ...facts.objects,
+    ...(pages > 0 ? [{ k: tr("Bytes per page"), v: fmtBytes(fileSize / pages) }] : []),
+    ...facts.streams,
+    { k: tr("File size"), v: fmtBytes(fileSize) },
+  ];
 }
 
 /**
@@ -94,12 +113,12 @@ function byteSplit(raw, fileSize) {
   const structure = Math.max(0, fileSize - stream);
   const [streamPct, structurePct] = percentSplit([stream, structure]);
   const data = [
-    { label: `Stream data, ${fmtBytes(stream)}`, value: streamPct },
-    { label: `Structure, ${fmtBytes(structure)}`, value: structurePct },
+    { label: tr("Stream data, {size}", { size: fmtBytes(stream) }), value: streamPct },
+    { label: tr("Structure, {size}", { size: fmtBytes(structure) }), value: structurePct },
   ];
-  return section("donut", "e-bytes", "Where the bytes go", {
-    span: 12, data, centerLabel: `of the ${fmtBytes(fileSize)} file`,
-    subtitle: "Stream data holds the page content, fonts and images; the rest (header, dictionaries, xref table) is the PDF's own bookkeeping. Shares add up to 100%.",
+  return section("donut", "e-bytes", tr("Where the bytes go"), {
+    span: 12, data, centerLabel: tr("of the {size} file", { size: fmtBytes(fileSize) }),
+    subtitle: tr("Stream data holds the page content, fonts and images; the rest (header, dictionaries, xref table) is the PDF's own bookkeeping. Shares add up to 100%."),
   });
 }
 
@@ -108,31 +127,35 @@ function emptySections(file, ex, raw, info, pages) {
   const images = imageCount(ex, raw, pages);
   const scan = pages > 0 && images > 0;
   const sections = [
-    section("callout", "e-callout", scan ? "No text layer" : "Verdict", { span: 12, tone: v.tone, headline: verdictHeadline(pages, images), body: v.body }),
-    section("kpis", "e-kpis", scan ? "Measured: no text" : "Everything measured, everything zero", { span: 12, items: zeroKpis(ex, raw, pages) }),
-    section("keyvalue", "e-anatomy", "Page anatomy and file structure", { span: 12, pairs: anatomy(ex, raw, info, pages, file.size) }),
+    section("callout", "e-callout", scan ? tr("No text layer") : tr("Verdict"), { span: 12, tone: v.tone, headline: verdictHeadline(pages, images), body: v.body }),
+    section("kpis", "e-kpis", scan ? tr("Measured: no text") : tr("Everything measured, everything zero"), { span: 12, items: zeroKpis(ex, raw, pages) }),
+    section("keyvalue", "e-anatomy", tr("Page anatomy and file structure"), { span: 12, pairs: anatomy(ex, raw, info, pages, file.size) }),
   ];
   const donut = byteSplit(raw, file.size);
   if (donut) sections.push(donut);
   return sections;
 }
 
-function emptyInsights(file, ex, raw, pages, scope, hasImages) {
-  const read = ex.pages.length;
-  const out = [
-    { text: `0 words, 0 characters, 0 tables: measured on ${scope}, not guessed.`, tone: "fun" },
-    { text: `${fmtBytes(file.size)} on disk for ${plural(pages, "page")}${pages ? ` (${fmtBytes(file.size / pages)} per page)` : ""}.`, tone: "info" },
-  ];
-  if (ex.truncated) out.push({ text: `The file declares ${fmtInt(pages)} pages; only the first ${fmtInt(read)} were opened, and all of them are empty.`, tone: "warning" });
-  if (hasImages) out.push({ text: "Image data without a text layer: this is probably a scan.", tone: "warning" });
+function onDiskText(file, pages) {
+  const size = fmtBytes(file.size);
+  if (!pages) return tr("{size} on disk for 0 pages.", { size });
+  return trn(pages, "{size} on disk for {n} page ({per} per page).", "{size} on disk for {n} pages ({per} per page).", { size, n: fmtInt(pages), per: fmtBytes(file.size / pages) });
+}
+
+function emptyInsights(file, ex, raw, pages, hasImages) {
+  const scope = { read: fmtInt(ex.pages.length), total: fmtInt(pages) };
+  const measured = ex.truncated ? tr("0 words, 0 characters, 0 tables: measured on the first {read} of {total} pages, not guessed.", scope) : tr("0 words, 0 characters, 0 tables: measured on every page, not guessed.");
+  const out = [{ text: measured, tone: "fun" }, { text: onDiskText(file, pages), tone: "info" }];
+  if (ex.truncated) out.push({ text: tr("The file declares {total} pages; only the first {read} were opened, and all of them are empty.", scope), tone: "warning" });
+  if (hasImages) out.push({ text: tr("Image data without a text layer: this is probably a scan."), tone: "warning" });
   return out;
 }
 
-function emptyNotes(ex, pages, scope, hasImages) {
-  const read = ex.pages.length;
-  const notes = [`Text extraction found nothing on ${scope}.`];
-  if (hasImages) notes.push("Image-only pages would need OCR, which is not part of this tool.");
-  if (ex.truncated) notes.push(`Only the first ${fmtInt(read)} of ${fmtInt(pages)} pages were read; the page count and the bytes-per-page figure use the real page count.`);
+function emptyNotes(ex, pages, hasImages) {
+  const scope = { read: fmtInt(ex.pages.length), total: fmtInt(pages) };
+  const notes = [ex.truncated ? tr("Text extraction found nothing on the first {read} of {total} pages.", scope) : tr("Text extraction found nothing on every page.")];
+  if (hasImages) notes.push(tr("Image-only pages would need OCR, which is not part of this tool."));
+  if (ex.truncated) notes.push(tr("Only the first {read} of {total} pages were read; the page count and the bytes-per-page figure use the real page count.", scope));
   return notes;
 }
 
@@ -140,12 +163,11 @@ function emptyNotes(ex, pages, scope, hasImages) {
 export function emptyProfile(file, ex, raw, info) {
   const pages = ex.totalPages ?? ex.pages.length;
   const sections = emptySections(file, ex, raw, info, pages);
-  const scope = ex.truncated ? `the first ${fmtInt(ex.pages.length)} of ${fmtInt(pages)} pages` : "every page";
   const hasImages = Math.max(ex.images, raw.images) > 0; // the hedged "probably a scan" insight also counts image streams that were not drawn
   return {
-    kind: "pdf", title: file.name, subtitle: `PDF · ${plural(pages, "page")} · 0 words`,
-    headline: emptyHeadline(pages, imageCount(ex, raw, pages)), insights: emptyInsights(file, ex, raw, pages, scope, hasImages),
+    kind: "pdf", title: file.name, subtitle: tr("PDF · {pages} · 0 words", { pages: pagesText(pages) }),
+    headline: emptyHeadline(pages, imageCount(ex, raw, pages)), insights: emptyInsights(file, ex, raw, pages, hasImages),
     heroSection: sections.some((s) => s.id === "e-bytes") ? "e-bytes" : undefined,
-    tabs: [{ id: "story", title: "Overview", sections }], notes: emptyNotes(ex, pages, scope, hasImages),
+    tabs: [{ id: "story", title: tr("Overview"), sections }], notes: emptyNotes(ex, pages, hasImages),
   };
 }

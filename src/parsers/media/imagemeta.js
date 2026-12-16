@@ -1,15 +1,16 @@
 // Container-level facts for images, straight from the bytes: dimensions, frames, bit depth, progressive etc.
 // Works without any decoder, so it is also the fallback when the browser cannot decode a format.
-import { u16, u32, asciiAt } from "./util.js";
+import { u16, u32, asciiAt, listJoin } from "./util.js";
+import { tr, trn, msg } from "../../i18n/core.js";
 import { readPngChunks } from "./png.js";
 import { boxes } from "./mp4.js";
 
-const PNG_COLOR = { 0: "greyscale", 2: "truecolour", 3: "indexed palette", 4: "greyscale + alpha", 6: "truecolour + alpha" };
-const PNG_META_CHUNKS = [["tEXt", "text notes"], ["iTXt", "text notes"], ["zTXt", "text notes"], ["eXIf", "EXIF"], ["iCCP", "ICC colour profile"], ["sRGB", "sRGB marker"], ["gAMA", "gamma"], ["cHRM", "chromaticities"], ["pHYs", "pixel density"]];
+const PNG_COLOR = { 0: msg("greyscale"), 2: msg("truecolour"), 3: msg("indexed palette"), 4: msg("greyscale + alpha"), 6: msg("truecolour + alpha") };
+const PNG_META_CHUNKS = [["tEXt", msg("text notes")], ["iTXt", msg("text notes")], ["zTXt", msg("text notes")], ["eXIf", "EXIF"], ["iCCP", msg("ICC colour profile")], ["sRGB", msg("sRGB marker")], ["gAMA", msg("gamma")], ["cHRM", msg("chromaticities")], ["pHYs", msg("pixel density")]];
 
 /** Names of the metadata chunks that are present, each once. */
 function pngMetaNames(types) {
-  return [...new Set(PNG_META_CHUNKS.filter(([t]) => types.includes(t)).map(([, name]) => name))];
+  return [...new Set(PNG_META_CHUNKS.filter(([t]) => types.includes(t)).map(([, name]) => tr(name)))];
 }
 
 export function pngMeta(b) {
@@ -17,7 +18,7 @@ export function pngMeta(b) {
   if (!parsed) return null;
   const { width, height, depth, colorType, interlace } = parsed.header;
   return {
-    width, height, bitDepth: depth, colorMode: PNG_COLOR[colorType] || `type ${colorType}`, interlaced: interlace === 1,
+    width, height, bitDepth: depth, colorMode: PNG_COLOR[colorType] ? tr(PNG_COLOR[colorType]) : tr("type {id}", { id: colorType }), interlaced: interlace === 1,
     hasAlpha: colorType === 4 || colorType === 6 || Boolean(parsed.trns), frames: parsed.frames > 0 ? parsed.frames : 1, animated: parsed.frames > 1,
     truncated: !parsed.ended, segments: pngMetaNames(parsed.types),
   };
@@ -59,19 +60,19 @@ function jpegSegmentEnd(b, pos) {
   return pos + 2 + u16(b, pos + 2, false);
 }
 
-const JPEG_APP_IDS = [[0xe0, "JFIF", "JFIF"], [0xe1, "Exif", "EXIF"], [0xe1, "http://ns.adobe.com", "XMP"], [0xe2, "ICC_PROFILE", "ICC colour profile"], [0xe2, "MPF", "multi-picture data"], [0xed, "Photoshop", "Photoshop resources"]];
+const JPEG_APP_IDS = [[0xe0, "JFIF", "JFIF"], [0xe1, "Exif", "EXIF"], [0xe1, "http://ns.adobe.com", "XMP"], [0xe2, "ICC_PROFILE", msg("ICC colour profile")], [0xe2, "MPF", msg("multi-picture data")], [0xed, "Photoshop", msg("Photoshop resources")]];
 
 function jpegAppName(b, pos, marker) {
   const id = asciiAt(b, pos + 4, 20);
   const hit = JPEG_APP_IDS.find(([m, prefix]) => m === marker && id.startsWith(prefix));
-  return hit ? hit[2] : null;
+  return hit ? tr(hit[2]) : null;
 }
 
 function jpegFrame(b, pos) {
   const comps = b[pos + 9];
   const hv = comps === 3 && b[pos + 14] === 0x11 && b[pos + 17] === 0x11 ? SUBSAMPLING[b[pos + 11]] : null;
   return {
-    height: u16(b, pos + 5, false), width: u16(b, pos + 7, false), bitDepth: b[pos + 4], colorMode: `${comps} component${comps === 1 ? "" : "s"}`,
+    height: u16(b, pos + 5, false), width: u16(b, pos + 7, false), bitDepth: b[pos + 4], colorMode: trn(comps, "{n} component", "{n} components", { n: comps }),
     progressive: b[pos + 1] === 0xc2, subsampling: hv || null,
   };
 }
@@ -141,7 +142,7 @@ function gifExtension(b, pos, meta, state) {
 /** Walks GIF blocks: size, frame count, total duration (ms) and loop count. Needs the whole file for a full count. */
 export function gifMeta(b) {
   if (b.length < 13) return null;
-  const meta = { width: u16(b, 6), height: u16(b, 8), frames: 0, durationMs: 0, loops: null, hasAlpha: false, colorMode: "indexed palette (256 colours at most)" };
+  const meta = { width: u16(b, 6), height: u16(b, 8), frames: 0, durationMs: 0, loops: null, hasAlpha: false, colorMode: tr("indexed palette (256 colours at most)") };
   const state = { delay: 0 };
   let pos = 13 + (b[10] & 0x80 ? 3 * 2 ** ((b[10] & 7) + 1) : 0);
   while (pos < b.length && b[pos] !== 0x3b) {
@@ -166,14 +167,14 @@ function webpHeader(b) {
   const base = { frames: 1, animated: false, hasAlpha: false, bitDepth: 8 };
   if (kind === "VP8X") {
     const flags = b[20];
-    const meta = { ...base, width: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), height: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)), hasAlpha: Boolean(flags & 0x10), animated: Boolean(flags & 0x02), colorMode: "extended (VP8X)" };
+    const meta = { ...base, width: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), height: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)), hasAlpha: Boolean(flags & 0x10), animated: Boolean(flags & 0x02), colorMode: tr("extended (VP8X)") };
     if (meta.animated) meta.frames = countWebpFrames(b);
     return meta;
   }
-  if (kind === "VP8 ") return { ...base, width: u16(b, 26) & 0x3fff, height: u16(b, 28) & 0x3fff, colorMode: "lossy (VP8)" };
+  if (kind === "VP8 ") return { ...base, width: u16(b, 26) & 0x3fff, height: u16(b, 28) & 0x3fff, colorMode: tr("lossy (VP8)") };
   if (kind === "VP8L") {
     const bits = u32(b, 21);
-    return { ...base, width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1, hasAlpha: Boolean((bits >> 28) & 1), colorMode: "lossless (VP8L)" };
+    return { ...base, width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1, hasAlpha: Boolean((bits >> 28) & 1), colorMode: tr("lossless (VP8L)") };
   }
   return null;
 }
@@ -195,7 +196,7 @@ export function bmpMeta(b, complete = true) {
   const rawH = headerSize === 12 ? u16(b, 20) : u32(b, 22) | 0;
   const declared = u32(b, 2);
   return {
-    width: Math.abs(width), height: Math.abs(rawH), bitDepth: headerSize === 12 ? u16(b, 24) : u16(b, 28), depthUnit: "pixel", colorMode: "bitmap", frames: 1, hasAlpha: false,
+    width: Math.abs(width), height: Math.abs(rawH), bitDepth: headerSize === 12 ? u16(b, 24) : u16(b, 28), depthUnit: "pixel", colorMode: tr("bitmap"), frames: 1, hasAlpha: false,
     truncated: complete && declared > b.length,
   };
 }
@@ -205,12 +206,12 @@ export function icoMeta(b) {
   const sizes = [];
   for (let i = 0; i < count && 6 + i * 16 + 16 <= b.length; i += 1) sizes.push(`${b[6 + i * 16] || 256}x${b[7 + i * 16] || 256}`);
   const first = sizes.length ? sizes[0].split("x").map(Number) : [0, 0];
-  return { width: first[0], height: first[1], frames: count, colorMode: `icon with ${count} size${count === 1 ? "" : "s"}: ${sizes.join(", ")}`, hasAlpha: true };
+  return { width: first[0], height: first[1], frames: count, colorMode: trn(count, "icon with {n} size: {sizes}", "icon with {n} sizes: {sizes}", { n: count, sizes: listJoin(sizes) }), hasAlpha: true };
 }
 
 export function psdMeta(b) {
   if (b.length < 26) return null;
-  return { height: u32(b, 14, false), width: u32(b, 18, false), bitDepth: u16(b, 22, false), colorMode: `${u16(b, 12, false)} channels`, frames: 1, hasAlpha: false };
+  return { height: u32(b, 14, false), width: u32(b, 18, false), bitDepth: u16(b, 22, false), colorMode: tr("{n} channels", { n: u16(b, 12, false) }), frames: 1, hasAlpha: false };
 }
 
 /** SVG size from width/height attributes or the viewBox (text is a decoded head of the file). */
@@ -226,11 +227,13 @@ export function svgMeta(text) {
     const parts = vb[1].trim().split(/[\s,]+/).map(Number);
     if (parts.length === 4 && parts.every(Number.isFinite)) { width = width || parts[2]; height = height || parts[3]; }
   }
-  return { width, height, frames: 1, hasAlpha: true, colorMode: "vector", vector: true };
+  return { width, height, frames: 1, hasAlpha: true, colorMode: tr("vector"), vector: true };
 }
 
-const TIFF_COMPRESSION = { 1: "uncompressed", 5: "LZW", 6: "old-style JPEG", 7: "JPEG", 8: "Deflate", 32773: "PackBits", 34712: "JPEG 2000" };
-const TIFF_PHOTOMETRIC = { 0: "greyscale (white is zero)", 1: "greyscale", 2: "RGB", 3: "indexed palette", 4: "transparency mask", 5: "CMYK", 6: "YCbCr", 8: "CIE Lab" };
+const TIFF_COMPRESSION = { 1: msg("uncompressed"), 5: "LZW", 6: msg("old-style JPEG"), 7: "JPEG", 8: "Deflate", 32773: "PackBits", 34712: "JPEG 2000" };
+const TIFF_PHOTOMETRIC = { 0: msg("greyscale (white is zero)"), 1: msg("greyscale"), 2: "RGB", 3: msg("indexed palette"), 4: msg("transparency mask"), 5: "CMYK", 6: "YCbCr", 8: "CIE Lab" };
+
+const tiffName = (name) => (name ? tr(name) : undefined);
 
 /** TIFF directory entry values: SHORT or LONG, first value only. */
 function tiffValue(b, entryAt, le) {
@@ -247,7 +250,7 @@ function tiffEntries(b, ifd, le) {
 }
 
 function tiffFormat(t) {
-  return { bitDepth: t[258] && t[258] < 64 ? t[258] : undefined, colorMode: TIFF_PHOTOMETRIC[t[262]], compression: TIFF_COMPRESSION[t[259]] };
+  return { bitDepth: t[258] && t[258] < 64 ? t[258] : undefined, colorMode: tiffName(TIFF_PHOTOMETRIC[t[262]]), compression: tiffName(TIFF_COMPRESSION[t[259]]) };
 }
 
 function tiffPages(b, firstNext, le) {
@@ -283,7 +286,7 @@ export function heifMeta(b) {
   const irot = props.find((x) => x.type === "irot");
   const turned = Boolean(irot) && (b[irot.start] & 3) % 2 === 1;
   const codec = props.some((x) => x.type === "hvcC") ? "HEVC" : props.some((x) => x.type === "av1C") ? "AV1" : "";
-  return { width: turned ? big.height : big.width, height: turned ? big.width : big.height, frames: 1, hasAlpha: false, colorMode: codec ? `${codec}-coded` : undefined, brand: asciiAt(b, 8, 4).trim() };
+  return { width: turned ? big.height : big.width, height: turned ? big.width : big.height, frames: 1, hasAlpha: false, colorMode: codec ? tr("{codec}-coded", { codec }) : undefined, brand: asciiAt(b, 8, 4).trim() };
 }
 
 const READERS = { png: pngMeta, jpeg: jpegMeta, gif: gifMeta, webp: webpMeta, bmp: bmpMeta, ico: icoMeta, psd: psdMeta, tiff: tiffMeta, heic: heifMeta, avif: heifMeta };

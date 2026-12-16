@@ -1,6 +1,7 @@
 // Log-file analysis: timestamps, levels, events over time, repeated messages, HTTP status classes.
 
 import { section } from "../../core/profile.js";
+import { tr, fixed } from "../../i18n/core.js";
 import { fmtInt, fmtPct, kpi, truncate, safeDiv } from "./util.js";
 import { redactSecrets } from "./redact.js";
 import { peakFocus, leadCentre } from "./signature.js";
@@ -149,12 +150,14 @@ function bucketSeries(r, bins = 60) {
   return { width, total: pts(total), per: per.map(pts) };
 }
 
+const oneDecimal = (x) => fixed(Number(x.toFixed(1)), 1);
+
 function fmtSpan(ms) {
   const s = ms / 1000;
-  if (s < 90) return `${Math.round(s)} s`;
-  if (s < 5400) return `${Math.round(s / 60)} min`;
-  if (s < 172800) return `${(s / 3600).toFixed(1)} h`;
-  return `${(s / 86400).toFixed(1)} days`;
+  if (s < 90) return tr("{n} s", { n: Math.round(s) });
+  if (s < 5400) return tr("{n} min", { n: Math.round(s / 60) });
+  if (s < 172800) return tr("{n} h", { n: oneDecimal(s / 3600) });
+  return tr("{n} days", { n: oneDecimal(s / 86400) });
 }
 
 function patternRows(map, n) {
@@ -164,8 +167,8 @@ function patternRows(map, n) {
 /** Centre caption of the severity donut: the share of errors when there are any, else the leading level. */
 function levelCentre(r, levelData) {
   const total = levelData.reduce((a, d) => a + d.value, 0);
-  if (r.levels.ERROR > 0) return `${fmtPct(safeDiv(r.levels.ERROR, total), r.levels.ERROR / total < 0.1 ? 1 : 0)} errors`;
-  return leadCentre(levelData, `${fmtInt(total)} levelled`);
+  if (r.levels.ERROR > 0) return tr("{share} errors", { share: fmtPct(safeDiv(r.levels.ERROR, total), r.levels.ERROR / total < 0.1 ? 1 : 0) });
+  return leadCentre(levelData, tr("{n} levelled", { n: fmtInt(total) }));
 }
 
 /** Status classes of the requests; the focus is the worst class present (server errors, else client errors). */
@@ -173,31 +176,32 @@ function httpSection(r) {
   const data = [...r.http.entries()].sort().map(([label, value]) => ({ label, value }));
   const worst = data.findIndex((d) => d.label === "5xx") >= 0 ? "5xx" : "4xx";
   const index = data.findIndex((d) => d.label === worst);
-  const note = worst === "5xx" ? "server errors" : "client errors";
-  return section("bar", "l-http", "HTTP status classes", {
-    span: 6, orientation: "v", data, valueLabel: "requests", focus: index >= 0 && data.length > 1 ? { index, label: note } : undefined,
+  const note = worst === "5xx" ? tr("server errors") : tr("client errors");
+  return section("bar", "l-http", tr("HTTP status classes"), {
+    span: 6, orientation: "v", data, valueLabel: tr("requests"), focus: index >= 0 && data.length > 1 ? { index, label: note } : undefined,
   });
 }
 
 function logKpis(r) {
-  return section("kpis", "l-kpis", "Log at a glance", {
+  return section("kpis", "l-kpis", tr("Log at a glance"), {
     span: 12,
     items: [
-      kpi("Timestamped events", r.timed), kpi("Time span", fmtSpan(r.last - r.first)),
-      kpi("Errors", r.levels.ERROR, { status: r.levels.ERROR ? "critical" : "good" }),
-      kpi("Warnings", r.levels.WARN, { status: r.levels.WARN ? "warning" : "good" }),
-      kpi("Continuation lines", r.continuation, { hint: "lines without a timestamp, e.g. stack traces" }),
+      kpi(tr("Timestamped events"), r.timed), kpi(tr("Time span"), fmtSpan(r.last - r.first)),
+      kpi(tr("Errors"), r.levels.ERROR, { status: r.levels.ERROR ? "critical" : "good" }),
+      kpi(tr("Warnings"), r.levels.WARN, { status: r.levels.WARN ? "warning" : "good" }),
+      kpi(tr("Continuation lines"), r.continuation, { hint: tr("lines without a timestamp, e.g. stack traces") }),
     ],
   });
 }
 
 function timeSection(r) {
   const series = bucketSeries(r);
-  const lines = [{ name: "All events", points: series.total }];
+  const lines = [{ name: tr("All events"), points: series.total }];
   LEVEL_ORDER.forEach((name, i) => { if (r.levels[name] > 0) lines.push({ name, points: series.per[i] }); });
-  return section("line", "l-time", "Events over time", {
-    span: 12, series: lines, xType: "time", yLabel: "events per bucket", area: true, focus: peakFocus(series.total, "busiest stretch"),
-    subtitle: `${fmtInt(series.total.length)} equal time buckets${r.capped ? "; first 2,000,000 events only" : ""}`,
+  const buckets = { n: fmtInt(series.total.length) };
+  return section("line", "l-time", tr("Events over time"), {
+    span: 12, series: lines, xType: "time", yLabel: tr("events per bucket"), area: true, focus: peakFocus(series.total, tr("busiest stretch")),
+    subtitle: r.capped ? tr("{n} equal time buckets; first 2,000,000 events only", buckets) : tr("{n} equal time buckets", buckets),
   });
 }
 
@@ -205,17 +209,17 @@ export function logSections(r) {
   if (r.timed === 0) return [];
   const levelData = LEVEL_ORDER.filter((l) => r.levels[l] > 0).map((l) => ({ label: l, value: r.levels[l] }));
   const out = [logKpis(r), timeSection(r)];
-  if (levelData.length) out.push(section("donut", "l-levels", "Severity", { span: r.http.size ? 6 : 4, data: levelData, centerLabel: levelCentre(r, levelData) }));
+  if (levelData.length) out.push(section("donut", "l-levels", tr("Severity"), { span: r.http.size ? 6 : 4, data: levelData, centerLabel: levelCentre(r, levelData) }));
   if (r.http.size) out.push(httpSection(r));
   const rows = patternRows(r.patterns, 12);
-  out.push(section("table", "l-patterns", "Most repeated messages", {
-    span: r.http.size || levelData.length === 0 ? 12 : 8, columns: [{ key: "count", label: "Times", type: "number", align: "right" }, { key: "message", label: "Message (numbers masked as #)", type: "string" }],
-    rows, totalRows: r.patterns.size, note: "Timestamps, numbers and ids are masked so repeats group together.",
+  out.push(section("table", "l-patterns", tr("Most repeated messages"), {
+    span: r.http.size || levelData.length === 0 ? 12 : 8, columns: [{ key: "count", label: tr("Times"), type: "number", align: "right" }, { key: "message", label: tr("Message (numbers masked as #)"), type: "string" }],
+    rows, totalRows: r.patterns.size, note: tr("Timestamps, numbers and ids are masked so repeats group together."),
   }));
   const errRows = patternRows(r.errorPatterns, 10);
   if (errRows.length) {
-    out.push(section("table", "l-errors", "Top problems (errors, warnings, HTTP 4xx/5xx)", {
-      span: 12, columns: [{ key: "count", label: "Times", type: "number", align: "right" }, { key: "message", label: "Message", type: "string" }],
+    out.push(section("table", "l-errors", tr("Top problems (errors, warnings, HTTP 4xx/5xx)"), {
+      span: 12, columns: [{ key: "count", label: tr("Times"), type: "number", align: "right" }, { key: "message", label: tr("Message"), type: "string" }],
       rows: errRows, totalRows: r.errorPatterns.size,
     }));
   }

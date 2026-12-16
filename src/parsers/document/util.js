@@ -1,9 +1,16 @@
 // Small shared helpers for the document parsers. Pure functions, no DOM access.
 
+import { tr, num, fixed, getLang } from "../../i18n/core.js";
+
 export const MB = 1024 * 1024;
 
 export function fmtInt(n) {
-  return Number.isFinite(n) ? Math.round(n).toLocaleString("en-US") : "0";
+  return Number.isFinite(n) ? num(Math.round(n)) : "0";
+}
+
+/** Display form of x.toFixed(d): rounded like toFixed, written with the decimal mark of the current language. */
+export function dec(x, d) {
+  return fixed(Number(x.toFixed(d)), d);
 }
 
 export function fmtBytes(n) {
@@ -13,18 +20,18 @@ export function fmtBytes(n) {
   let v = n / 1024;
   let i = 0;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-  return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} ${units[i]}`;
+  return `${dec(v, v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${units[i]}`;
 }
 
 export function fmtDuration(minutes) {
-  if (!(minutes > 0)) return "0 min";
-  if (minutes < 1) return `${Math.max(1, Math.round(minutes * 60))} s`;
-  if (minutes < 90) return `${Math.round(minutes)} min`;
-  return `${(minutes / 60).toFixed(1)} h`;
+  if (!(minutes > 0)) return tr("0 min");
+  if (minutes < 1) return tr("{n} s", { n: Math.max(1, Math.round(minutes * 60)) });
+  if (minutes < 90) return tr("{n} min", { n: Math.round(minutes) });
+  return tr("{n} h", { n: dec(minutes / 60, 1) });
 }
 
 export function fmtPct(x, digits = 0) {
-  return Number.isFinite(x) ? `${(x * 100).toFixed(digits)}%` : "0%";
+  return Number.isFinite(x) ? `${dec(x * 100, digits)}%` : "0%";
 }
 
 export function plural(n, one, many = `${one}s`) {
@@ -62,6 +69,11 @@ export function withArticle(phrase, capital = true) {
   return `${capital ? a[0].toUpperCase() + a.slice(1) : a} ${phrase}`;
 }
 
+/** A container or format label for a sentence: with its article in English, the bare translated name otherwise. */
+export function namedLabel(label, capital = true) {
+  return getLang() === "en" ? withArticle(label, capital) : tr(label);
+}
+
 /**
  * How much smaller (or larger) `packed` is than `total`: "3.28× smaller", "16% larger".
  * Returns "" when a ratio makes no sense (an empty side).
@@ -69,14 +81,14 @@ export function withArticle(phrase, capital = true) {
 export function sizeChange(total, packed) {
   if (!(total > 0) || !(packed > 0)) return "";
   const r = total / packed;
-  if (r >= 1.005) return `${r >= 10 ? r.toFixed(0) : r.toFixed(2)}\u00d7 smaller`;
-  if (r > 0.995) return "the same size";
-  return `${fmtPctSigned(packed / total - 1)} larger`;
+  if (r >= 1.005) return tr("{ratio}\u00d7 smaller", { ratio: dec(r, r >= 10 ? 0 : 2) });
+  if (r > 0.995) return tr("the same size");
+  return tr("{pct} larger", { pct: fmtPctSigned(packed / total - 1) });
 }
 
 function fmtPctSigned(x) {
   const v = Math.abs(x) * 100;
-  return `${v >= 10 ? v.toFixed(0) : v.toFixed(1)}%`;
+  return `${dec(v, v >= 10 ? 0 : 1)}%`;
 }
 
 export function safeDiv(a, b) {
@@ -121,7 +133,7 @@ export function sanitize(value) {
 
 export function throwIfAborted(ctx) {
   if (ctx && ctx.signal && ctx.signal.aborted) {
-    const err = new Error("Analysis cancelled");
+    const err = new Error(tr("Analysis cancelled"));
     err.name = "AbortError";
     throw err;
   }

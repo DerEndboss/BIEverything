@@ -1,5 +1,6 @@
 // Pure pixel maths on RGBA buffers: statistics, k-means palette, histograms, tiled heatmaps. No DOM.
-import { clamp, round, fin } from "./util.js";
+import { clamp, round, fin, dec } from "./util.js";
+import { tr, msg } from "../../i18n/core.js";
 
 const luma = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const hex = (r, g, b) => `#${[r, g, b].map((v) => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, "0")).join("")}`;
@@ -21,23 +22,33 @@ export function rgbToHsl(r, g, b) {
   return [(h * 60 + 360) % 360, s, l];
 }
 
-const HUES = [[15, "red"], [40, "orange"], [65, "yellow"], [90, "lime"], [150, "green"], [185, "teal"], [205, "cyan"], [255, "blue"], [285, "violet"], [330, "magenta"], [345, "pink"]];
+const HUES = [[15, msg("red")], [40, msg("orange")], [65, msg("yellow")], [90, msg("lime")], [150, msg("green")], [185, msg("teal")], [205, msg("cyan")], [255, msg("blue")], [285, msg("violet")], [330, msg("magenta")], [345, msg("pink")]];
 
 function hueName(h) {
   for (const [limit, name] of HUES) if (h < limit) return name;
   return "red";
 }
 
-/** A short human colour name ("dark blue", "light grey", "vivid orange"). */
-export function colorName(r, g, b) {
+function greyName(l) {
+  if (l < 0.35) return tr("dark grey");
+  return l > 0.7 ? tr("light grey") : tr("grey");
+}
+
+function neutralName(s, l) {
+  if (l < 0.1) return tr("near black");
+  if (l > 0.93 && s < 0.4) return tr("near white");
+  return s < 0.12 ? greyName(l) : null;
+}
+
+/** A short human colour name ("dark blue", "light grey", "vivid orange"). `vivid: false` leaves out the "vivid". */
+export function colorName(r, g, b, { vivid = true } = {}) {
   const [h, s, l] = rgbToHsl(r, g, b);
-  if (l < 0.1) return "near black";
-  if (l > 0.93 && s < 0.4) return "near white";
-  if (s < 0.12) return l < 0.35 ? "dark grey" : l > 0.7 ? "light grey" : "grey";
-  const base = hueName(h);
-  if (l < 0.3) return `dark ${base}`;
-  if (l > 0.75) return `light ${base}`;
-  return s > 0.75 ? `vivid ${base}` : base;
+  const neutral = neutralName(s, l);
+  if (neutral) return neutral;
+  const hue = tr(hueName(h));
+  if (l < 0.3) return tr("dark {hue}", { hue });
+  if (l > 0.75) return tr("light {hue}", { hue });
+  return vivid && s > 0.75 ? tr("vivid {hue}", { hue }) : hue;
 }
 
 /** Tiny deterministic PRNG so palettes are reproducible. */
@@ -277,9 +288,9 @@ export function downscaleRgba(rgba, w, h, max = 512) {
 
 /** Closest simple ratio name for an aspect ratio ("16:9", "4:3", "1:1") or a decimal. */
 export function aspectLabel(w, h) {
-  if (!w || !h) return "unknown";
+  if (!w || !h) return tr("unknown");
   const common = [[1, 1], [5, 4], [4, 3], [3, 2], [16, 10], [16, 9], [2, 1], [21, 9], [3, 1], [4, 5], [3, 4], [2, 3], [10, 16], [9, 16]];
   const r = w / h;
   for (const [a, b] of common) if (Math.abs(r - a / b) / (a / b) < 0.012) return `${a}:${b}`;
-  return `${round(r, 2)}:1`;
+  return `${dec(r, 2)}:1`;
 }

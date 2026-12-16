@@ -2,10 +2,11 @@
 import { section } from "../../core/profile.js";
 import { parseWav, wavHeader, decodeFrames } from "./wav.js";
 import { audioHeader } from "./audiometa.js";
-import { mixMono, levelStats, envelope, silenceRatio, integratedLoudness, spectrumSummary, tonalBalance, spectrumBars, spectrogram, stereoStats, edgeSilence } from "./audiostats.js";
+import { mixMono, levelStats, envelope, silenceRatio, integratedLoudness, spectrumSummary, tonalBalance, bandCaption, spectrumBars, spectrogram, stereoStats, edgeSilence } from "./audiostats.js";
+import { tr, trn, msg } from "../../i18n/core.js";
 import { analyzeBinary } from "./binary.js";
 import { computeDna, dnaParts } from "../dna.js";
-import { humanBytes, fmtDuration, fmtSeconds, fmtInt, round, readSlice, fileInfoOf, defang, articleCap, donutCentre } from "./util.js";
+import { humanBytes, fmtDuration, fmtSeconds, fmtInt, round, dec, listJoin, withArticle, readSlice, fileInfoOf, defang, donutCentre } from "./util.js";
 
 const WAV_LIMIT = 160 * 1024 * 1024;
 const COMPRESSED_LIMIT = 48 * 1024 * 1024;
@@ -38,14 +39,27 @@ export function measureAudio(channels, sampleRate) {
   };
 }
 
-const channelWord = (n) => (n === 1 ? "Mono" : n === 2 ? "Stereo" : `${n} channels`);
-const kHz = (hz) => `${round(hz / 1000, hz % 1000 === 0 ? 0 : 1)} kHz`;
-const dbText = (db) => (db <= SILENT_DB ? "-inf dBFS" : `${round(db, 1)} dBFS`);
+function channelWord(n) {
+  if (n === 1) return tr("Mono");
+  return n === 2 ? tr("Stereo") : tr("{n} channels", { n });
+}
+/** Channel count as it reads inside a sentence (languages other than English cannot just lowercase the label). */
+function channelInSentence(n) {
+  if (n === 1) return tr("mono");
+  return n === 2 ? tr("stereo") : channelWord(n);
+}
+const kHz = (hz) => `${dec(hz / 1000, hz % 1000 === 0 ? 0 : 1)} kHz`;
+const dbText = (db) => (db <= SILENT_DB ? "-inf dBFS" : `${dec(db, 1)} dBFS`);
 /** A level for a KPI tile: digital silence is "-inf", never a clamp value shown as a measurement. */
 const dbValue = (db) => (db <= SILENT_DB ? "-inf" : round(db, 1));
 
 function toneText(p) {
-  return `${round(p.freq, 1)} Hz${p.note ? ` (${p.note.name}${p.note.cents ? `, ${p.note.cents > 0 ? "+" : ""}${p.note.cents} ${Math.abs(p.note.cents) === 1 ? "cent" : "cents"}` : ""})` : ""}`;
+  const freq = dec(p.freq, 1);
+  if (!p.note) return `${freq} Hz`;
+  const { name, cents } = p.note;
+  if (!cents) return `${freq} Hz (${name})`;
+  const count = Math.abs(cents);
+  return trn(count, "{freq} Hz ({note}, {cents} cent)", "{freq} Hz ({note}, {cents} cents)", { freq, note: name, cents: `${cents > 0 ? "+" : ""}${cents}` });
 }
 
 function pitchText(m) {
@@ -67,62 +81,73 @@ function isDominantTone(m) {
   return Boolean(m.spec.peaks.length === 1 && m.spec.peakShare >= DOMINANT_TONE_SHARE && m.spec.peakShare < PURE_TONE_SHARE);
 }
 
-const toneShareText = (m) => `${Math.round(m.spec.peakShare * 100)}% of the energy`;
+const toneShare = (m) => Math.round(m.spec.peakShare * 100);
 
-/** "800.2 Hz (G5) and 500.0 Hz (B4)" for a short chord or a two-tone signal. */
+/** "800.2 Hz (G5) and 500.0 Hz (B4)" for a short chord or a two-tone signal (at most three peaks). */
 function tonesText(m) {
-  return m.spec.peaks.map(toneText).join(" and ");
+  const [a, b, c] = m.spec.peaks.map(toneText);
+  return c ? tr("{a} and {b} and {c}", { a, b, c }) : tr("{a} and {b}", { a, b });
 }
 
-function leadLine(header) {
+/** Puts the tagged title (and artist) in front of a headline. */
+function withTitle(header, text) {
   const tags = (header && header.tags) || {};
-  if (!tags.Title) return "";
-  return `"${defang(tags.Title)}"${tags.Artist ? ` by ${defang(tags.Artist)}` : ""}: `;
+  if (!tags.Title) return text;
+  if (tags.Artist) return tr("\"{title}\" by {artist}: {text}", { title: defang(tags.Title), artist: defang(tags.Artist), text });
+  return tr("\"{title}\": {text}", { title: defang(tags.Title), text });
 }
 
 function contentWords(m) {
   const peaks = m.spec.peaks;
-  if (isPureTone(m)) return `a pure tone at ${pitchText(m)}`;
-  if (isDominantTone(m)) return `a dominant tone at ${pitchText(m)}, ${toneShareText(m)}, with other sound around it`;
-  if (peaks.length > 1 && m.spec.peakShare > 0.2) return `a mix of ${peaks.length} tones: ${tonesText(m)}`;
-  const loud = m.loudness !== null ? `${round(m.loudness, 1)} LUFS loudness` : "very quiet audio";
-  return `${loud}, peaking at ${dbText(m.level.peakDb)}`;
+  if (isPureTone(m)) return tr("a pure tone at {pitch}", { pitch: pitchText(m) });
+  if (isDominantTone(m)) return tr("a dominant tone at {pitch}, {share}% of the energy, with other sound around it", { pitch: pitchText(m), share: toneShare(m) });
+  if (peaks.length > 1 && m.spec.peakShare > 0.2) return tr("a mix of {n} tones: {tones}", { n: peaks.length, tones: tonesText(m) });
+  const peak = dbText(m.level.peakDb);
+  return m.loudness !== null ? tr("{lufs} LUFS loudness, peaking at {peak}", { lufs: dec(m.loudness, 1), peak }) : tr("very quiet audio, peaking at {peak}", { peak });
+}
+
+function measuredText(m) {
+  const chans = channelInSentence(m.channelCount || (m.stereo ? 2 : 1));
+  const span = fmtSeconds(m.durationSec);
+  if (m.level.peak < 1e-5) return m.sampled ? tr("{span} of pure silence in {chans}. Not a single sample moves in the measured windows.", { span, chans }) : tr("{span} of pure silence in {chans}. Not a single sample moves.", { span, chans });
+  const vars = { span, chans, content: contentWords(m) };
+  return m.sampled ? tr("{span} of {chans} audio: {content}, measured on {count} windows spread across it.", { ...vars, count: m.sampled.count }) : tr("{span} of {chans} audio: {content}.", vars);
 }
 
 function headlineFor(m, header) {
-  const chans = channelWord(m.channelCount || (m.stereo ? 2 : 1)).toLowerCase();
-  const span = fmtSeconds(m.durationSec);
-  if (m.level.peak < 1e-5) return `${leadLine(header)}${span} of pure silence in ${chans}. Not a single sample moves${m.sampled ? " in the measured windows" : ""}.`;
-  const how = m.sampled ? `, measured on ${m.sampled.count} windows spread across it` : "";
-  return `${leadLine(header)}${span} of ${chans} audio: ${contentWords(m)}${how}.`;
+  return withTitle(header, measuredText(m));
 }
 
 function peakItem(m) {
   const clipped = m.level.clipped;
   const silent = m.level.peakDb <= SILENT_DB;
-  const scope = m.sampled ? " in the measured windows" : "";
-  const hint = clipped > 0 ? `${fmtInt(clipped)} clipped samples${scope}` : silent ? "digital silence" : `no clipping${scope}`;
-  return { label: "Peak", value: dbValue(m.level.peakDb), unit: "dBFS", status: clipped > 0 ? "warning" : undefined, hint };
+  return { label: tr("Peak"), value: dbValue(m.level.peakDb), unit: "dBFS", status: clipped > 0 ? "warning" : undefined, hint: peakHint(clipped, silent, m.sampled) };
+}
+
+function peakHint(clipped, silent, sampled) {
+  if (clipped > 0) return sampled ? tr("{n} clipped samples in the measured windows", { n: fmtInt(clipped) }) : tr("{n} clipped samples", { n: fmtInt(clipped) });
+  if (silent) return tr("digital silence");
+  return sampled ? tr("no clipping in the measured windows") : tr("no clipping");
 }
 
 function bitrateItem(header, m) {
   if (!header || !header.bitrate || m.truncated) return null;
-  return { label: "Bitrate", value: Math.round(header.bitrate / 1000), unit: "kbps", hint: header.vbr ? "variable" : "average over the whole file" };
+  return { label: tr("Bitrate"), value: Math.round(header.bitrate / 1000), unit: "kbps", hint: header.vbr ? tr("variable") : tr("average over the whole file") };
 }
 
 function kpiItems(m, header, sampleRate) {
   const items = [
-    { label: "Duration", value: fmtDuration(m.durationSec), hint: `${fmtInt(Math.round(m.durationSec * sampleRate))} samples per channel` },
-    { label: "Sample rate", value: kHz(sampleRate) },
-    { label: "Channels", value: channelWord(m.channelCount || (m.stereo ? 2 : 1)) },
+    { label: tr("Duration"), value: fmtDuration(m.durationSec), hint: tr("{n} samples per channel", { n: fmtInt(Math.round(m.durationSec * sampleRate)) }) },
+    { label: tr("Sample rate"), value: kHz(sampleRate) },
+    { label: tr("Channels"), value: channelWord(m.channelCount || (m.stereo ? 2 : 1)) },
     peakItem(m),
-    { label: "RMS level", value: dbValue(m.level.rmsDb), unit: "dBFS", hint: "average energy" },
-    { label: "Dynamics", value: round(m.level.crestDb, 1), unit: "dB", hint: "peak minus RMS (crest factor)" },
-    { label: "Silence", value: round(m.silence * 100, 1), unit: "%", hint: m.sampled ? "of 50 ms steps below -50 dBFS (measured windows)" : "of 50 ms windows below -50 dBFS" },
+    { label: tr("RMS level"), value: dbValue(m.level.rmsDb), unit: "dBFS", hint: tr("average energy") },
+    { label: tr("Dynamics"), value: round(m.level.crestDb, 1), unit: "dB", hint: tr("peak minus RMS (crest factor)") },
+    { label: tr("Silence"), value: round(m.silence * 100, 1), unit: "%", hint: m.sampled ? tr("of 50 ms steps below -50 dBFS (measured windows)") : tr("of 50 ms windows below -50 dBFS") },
   ];
-  if (m.loudness !== null) items.splice(5, 0, { label: "Loudness", value: round(m.loudness, 1), unit: "LUFS", hint: "approx., K-weighted and gated" });
+  if (m.loudness !== null) items.splice(5, 0, { label: tr("Loudness"), value: round(m.loudness, 1), unit: "LUFS", hint: tr("approx., K-weighted and gated") });
   const pitch = pitchText(m);
-  if (pitch) items.push({ label: m.spec.peaks.length > 1 ? "Strongest frequency" : "Dominant frequency", value: pitch, hint: "strongest spectral peak" });
+  if (pitch) items.push({ label: m.spec.peaks.length > 1 ? tr("Strongest frequency") : tr("Dominant frequency"), value: pitch, hint: tr("strongest spectral peak") });
   const bitrate = bitrateItem(header, m);
   if (bitrate) items.push(bitrate);
   return items;
@@ -139,10 +164,10 @@ function envelopePoints(m, key) {
 }
 
 function waveformSection(m) {
-  return section("line", "aud-waveform", "Waveform envelope", {
-    subtitle: m.sampled ? `Peak and RMS amplitude in ${m.sampled.count} windows of ${m.sampled.windowSec} s spread across the file` : "Peak and RMS amplitude over time",
-    span: 12, xType: "linear", xLabel: "Time (seconds)", yLabel: "Amplitude (0 to 1)", area: true,
-    series: [{ name: "Peak", points: envelopePoints(m, "peak") }, { name: "RMS", points: envelopePoints(m, "rms") }],
+  return section("line", "aud-waveform", tr("Waveform envelope"), {
+    subtitle: m.sampled ? tr("Peak and RMS amplitude in {count} windows of {sec} s spread across the file", { count: m.sampled.count, sec: m.sampled.windowSec }) : tr("Peak and RMS amplitude over time"),
+    span: 12, xType: "linear", xLabel: tr("Time (seconds)"), yLabel: tr("Amplitude (0 to 1)"), area: true,
+    series: [{ name: tr("Peak"), points: envelopePoints(m, "peak") }, { name: "RMS", points: envelopePoints(m, "rms") }],
   });
 }
 
@@ -151,109 +176,138 @@ function spectrogramSection(m) {
   const at = (c) => (m.sampled && m.sampled.starts[c] !== undefined ? m.sampled.starts[c] + m.sampled.windowSec / 2 : ((c + 0.5) / cols) * m.durationSec);
   const step = m.durationSec / cols;
   const digits = step >= 1 ? 0 : step >= 0.1 ? 1 : 2; // enough decimals that neighbouring columns never share a label
-  return section("heatmap", "aud-spectrogram", "Spectrogram", {
-    subtitle: "Frequency (rows, high at top) against time (columns); the stronger the colour, the louder", span: 12, scale: "sequential", valueLabel: "relative level (80 dB range)",
-    rows: m.gram.rowLabels, cols: Array.from({ length: cols }, (_, c) => `${round(at(c), digits)} s`), values: m.gram.values,
+  return section("heatmap", "aud-spectrogram", tr("Spectrogram"), {
+    subtitle: tr("Frequency (rows, high at top) against time (columns); the stronger the colour, the louder"), span: 12, scale: "sequential", valueLabel: tr("relative level (80 dB range)"),
+    rows: m.gram.rowLabels, cols: Array.from({ length: cols }, (_, c) => tr("{n} s", { n: dec(at(c), digits) })), values: m.gram.values,
   });
 }
 
 function correlationWord(r) {
-  if (r > 0.98) return "almost mono";
-  if (r > 0.6) return "narrow stereo";
-  if (r > 0.2) return "wide stereo";
-  return r < 0 ? "partly out of phase" : "very wide";
+  if (r > 0.98) return tr("almost mono");
+  if (r > 0.6) return tr("narrow stereo");
+  if (r > 0.2) return tr("wide stereo");
+  return r < 0 ? tr("partly out of phase") : tr("very wide");
 }
 
 function stereoPairs(m) {
   if (!m) return [];
-  const pairs = [{ k: "DC offset", v: round(m.level.dc, 5) }];
+  const pairs = [{ k: tr("DC offset"), v: round(m.level.dc, 5) }];
   if (m.stereo) {
-    pairs.unshift({ k: "Left/right balance", v: `${round(m.stereo.balanceDb, 1)} dB (positive: louder left)` });
-    pairs.unshift({ k: "Stereo correlation", v: `${round(m.stereo.correlation, 2)}, ${correlationWord(m.stereo.correlation)}` });
+    pairs.unshift({ k: tr("Left/right balance"), v: tr("{db} dB (positive: louder left)", { db: dec(m.stereo.balanceDb, 1) }) });
+    pairs.unshift({ k: tr("Stereo correlation"), v: tr("{r}, {word}", { r: dec(m.stereo.correlation, 2), word: correlationWord(m.stereo.correlation) }) });
   }
   return pairs;
 }
 
 function bandwidthPair(m) {
   const bw = m && m.spec.bandwidth;
-  return bw && m.spec.peaks.length !== 1 ? [{ k: "Spectral bandwidth", v: `energy up to about ${kHz(bw)}, within 70 dB of the loudest band` }] : [];
+  return bw && m.spec.peaks.length !== 1 ? [{ k: tr("Spectral bandwidth"), v: tr("energy up to about {freq}, within 70 dB of the loudest band", { freq: kHz(bw) }) }] : [];
 }
+
+/** Display names of the tag keys our header readers produce; the keys themselves drive logic and stay English. */
+const TAG_LABELS = {
+  Title: msg("Title"), Artist: msg("Artist"), Album: msg("Album"), Year: msg("Year"), Genre: msg("Genre"), Track: msg("Track"), "Album artist": msg("Album artist"),
+  Composer: msg("Composer"), Encoder: msg("Encoder"), Comment: msg("Comment"), Date: msg("Date"), Software: msg("Software"), Copyright: msg("Copyright"),
+};
+
+export const tagLabel = (key) => (Object.hasOwn(TAG_LABELS, key) ? tr(TAG_LABELS[key]) : key);
 
 function tagPairs(header, sampleRate, m) {
   const pairs = [];
-  if (header && header.codec) pairs.push({ k: "Codec", v: header.codec });
-  pairs.push({ k: "Sample rate", v: `${fmtInt(sampleRate)} Hz` });
-  if (header && header.bitDepth) pairs.push({ k: "Bit depth", v: `${header.bitDepth}-bit` });
-  for (const [k, v] of Object.entries((header && header.tags) || {})) if (v) pairs.push({ k, v: defang(v) });
+  if (header && header.codec) pairs.push({ k: tr("Codec"), v: header.codec });
+  pairs.push({ k: tr("Sample rate"), v: `${fmtInt(sampleRate)} Hz` });
+  if (header && header.bitDepth) pairs.push({ k: tr("Bit depth"), v: tr("{n}-bit", { n: header.bitDepth }) });
+  for (const [k, v] of Object.entries((header && header.tags) || {})) if (v) pairs.push({ k: tagLabel(k), v: defang(v) });
   return [...pairs, ...stereoPairs(m), ...bandwidthPair(m)];
 }
 
-const seconds = (s) => `${round(s, s < 10 ? 2 : 1)} s`;
+const seconds = (s) => tr("{n} s", { n: dec(s, s < 10 ? 2 : 1) });
 
 function crestText(m) {
-  const c = round(m.level.crestDb, 1);
-  if (m.spec.noiseLike) return `Crest factor ${c} dB, which is what noise-like signals produce by nature.`;
-  return `Crest factor ${c} dB: ${m.level.crestDb < 8 ? "heavily compressed" : m.level.crestDb > 16 ? "very dynamic" : "typical dynamics"}.`;
+  const vars = { db: dec(m.level.crestDb, 1) };
+  if (m.spec.noiseLike) return tr("Crest factor {db} dB, which is what noise-like signals produce by nature.", vars);
+  if (m.level.crestDb < 8) return tr("Crest factor {db} dB: heavily compressed.", vars);
+  return m.level.crestDb > 16 ? tr("Crest factor {db} dB: very dynamic.", vars) : tr("Crest factor {db} dB: typical dynamics.", vars);
 }
 
 /** A tone is not silence: when one is detected and (nearly) every window is under the threshold, the file is "very quiet". */
 function silenceText(m) {
-  const scope = m.sampled ? "measured windows" : "file";
-  if (m.silence >= QUIET_TONE_SHARE && (isPureTone(m) || isDominantTone(m))) return `The ${m.sampled ? "measured windows are" : "whole file is"} very quiet (below -50 dBFS), yet a tone is clearly present.`;
-  return `${round(m.silence * 100, 1)}% of the ${scope === "file" ? "file is" : "measured windows are"} silence (below -50 dBFS).`;
+  if (m.silence >= QUIET_TONE_SHARE && (isPureTone(m) || isDominantTone(m))) return m.sampled ? tr("The measured windows are very quiet (below -50 dBFS), yet a tone is clearly present.") : tr("The whole file is very quiet (below -50 dBFS), yet a tone is clearly present.");
+  const vars = { share: dec(m.silence * 100, 1) };
+  return m.sampled ? tr("{share}% of the measured windows are silence (below -50 dBFS).", vars) : tr("{share}% of the file is silence (below -50 dBFS).", vars);
+}
+
+function loudnessText(loudness) {
+  const delta = loudness + 14;
+  const vars = { db: dec(Math.abs(delta), 1) };
+  return delta >= 0 ? tr("About {db} dB louder than the common -14 LUFS streaming target (approximate measurement).", vars) : tr("About {db} dB quieter than the common -14 LUFS streaming target (approximate measurement).", vars);
 }
 
 function levelInsights(m) {
   const out = [];
-  if (m.loudness !== null) {
-    const delta = m.loudness + 14;
-    out.push({ text: `About ${round(Math.abs(delta), 1)} dB ${delta >= 0 ? "louder" : "quieter"} than the common -14 LUFS streaming target (approximate measurement).`, tone: "info" });
-  }
+  if (m.loudness !== null) out.push({ text: loudnessText(m.loudness), tone: "info" });
   if (m.silence > 0.02) out.push({ text: silenceText(m), tone: "info" });
-  if (m.level.clipped > 0) out.push({ text: `${fmtInt(m.level.clipped)} samples hit full scale: the signal clips.`, tone: "warning" });
+  if (m.level.clipped > 0) out.push({ text: tr("{n} samples hit full scale: the signal clips.", { n: fmtInt(m.level.clipped) }), tone: "warning" });
   if (m.level.crestDb > 0 && !isPureTone(m)) out.push({ text: crestText(m), tone: "info" });
-  if (Math.abs(m.level.dc) > 0.01) out.push({ text: `DC offset of ${round(m.level.dc, 3)}: the waveform is not centred on zero.`, tone: "warning" });
+  if (Math.abs(m.level.dc) > 0.01) out.push({ text: tr("DC offset of {dc}: the waveform is not centred on zero.", { dc: dec(m.level.dc, 3) }), tone: "warning" });
   return out;
 }
 
 function stereoInsights(m) {
   if (!m.stereo) return [];
-  if (m.stereo.identical) return [{ text: "Both channels are identical: this is mono stored as stereo.", tone: "info" }];
-  if (m.stereo.correlation < 0) return [{ text: "The channels are largely out of phase and will partly cancel in mono.", tone: "warning" }];
+  if (m.stereo.identical) return [{ text: tr("Both channels are identical: this is mono stored as stereo."), tone: "info" }];
+  if (m.stereo.correlation < 0) return [{ text: tr("The channels are largely out of phase and will partly cancel in mono."), tone: "warning" }];
   return [];
 }
 
-function spectrumInsights(m) {
-  const centroid = `spectral centroid ${kHz(m.spec.centroid)}`;
+function spectrumText(m) {
   const peaks = m.spec.peaks;
-  if (isPureTone(m)) return [{ text: `A single tone dominates: ${pitchText(m)}; ${centroid}.`, tone: "info" }];
-  if (isDominantTone(m)) return [{ text: `A dominant tone at ${pitchText(m)} carries ${toneShareText(m)}; the rest is spread over other frequencies; ${centroid}.`, tone: "info" }];
-  if (peaks.length > 1) return [{ text: `Strongest frequencies: ${tonesText(m)}; ${centroid}.`, tone: "info" }];
-  if (peaks.length === 1) return [{ text: `Strongest frequency: ${pitchText(m)}; ${centroid}.`, tone: "info" }];
-  return m.spec.noiseLike ? [{ text: `No single frequency stands out: noise-like or a dense mix; ${centroid}.`, tone: "info" }] : [];
+  const vars = { centroid: kHz(m.spec.centroid), pitch: pitchText(m) };
+  if (isPureTone(m)) return tr("A single tone dominates: {pitch}; spectral centroid {centroid}.", vars);
+  if (isDominantTone(m)) return tr("A dominant tone at {pitch} carries {share}% of the energy; the rest is spread over other frequencies; spectral centroid {centroid}.", { ...vars, share: toneShare(m) });
+  if (peaks.length > 1) return tr("Strongest frequencies: {tones}; spectral centroid {centroid}.", { ...vars, tones: tonesText(m) });
+  if (peaks.length === 1) return tr("Strongest frequency: {pitch}; spectral centroid {centroid}.", vars);
+  return m.spec.noiseLike ? tr("No single frequency stands out: noise-like or a dense mix; spectral centroid {centroid}.", vars) : null;
+}
+
+function spectrumInsights(m) {
+  const text = spectrumText(m);
+  return text ? [{ text, tone: "info" }] : [];
+}
+
+function edgeText(e) {
+  const vars = { lead: seconds(e.lead), trail: seconds(e.trail) };
+  if (e.lead >= 0.5 && e.trail >= 0.5) return tr("{lead} of silence at the start and {trail} at the end: it can be trimmed.", vars);
+  if (e.lead >= 0.5) return tr("{lead} of silence at the start: it can be trimmed.", vars);
+  return e.trail >= 0.5 ? tr("{trail} at the end: it can be trimmed.", vars) : null;
 }
 
 function edgeInsights(m) {
   const e = m.edges;
   if (!e || m.sampled || e.all) return [];
-  const parts = [e.lead >= 0.5 ? `${seconds(e.lead)} of silence at the start` : "", e.trail >= 0.5 ? `${seconds(e.trail)} at the end` : ""].filter(Boolean);
-  return parts.length ? [{ text: `${parts.join(" and ")}: it can be trimmed.`, tone: "info" }] : [];
+  const text = edgeText(e);
+  return text ? [{ text, tone: "info" }] : [];
 }
 
 function bandwidthInsight(m) {
   const bw = m.spec.bandwidth;
   const nyquist = m.sampleRate / 2;
   if (!bw || m.spec.peaks.length === 1 || bw > nyquist * 0.8) return [];
-  return [{ text: `No energy above about ${kHz(bw)} although the sample rate allows ${kHz(nyquist)}: typical of lossy encoding or a low-pass filter.`, tone: "info" }];
+  return [{ text: tr("No energy above about {freq} although the sample rate allows {nyquist}: typical of lossy encoding or a low-pass filter.", { freq: kHz(bw), nyquist: kHz(nyquist) }), tone: "info" }];
 }
 
 function coverageInsights(m, header) {
   const out = [];
-  if (m.sampled) out.push({ text: `Too large to decode whole: levels, loudness and spectrum come from ${m.sampled.count} windows of ${m.sampled.windowSec} s (${round(m.sampled.share * 100, 1)}% of the audio). Duration and bitrate are exact.`, tone: "warning" });
-  if (m.truncated) out.push({ text: `The file ends before its declared length: the header says ${fmtSeconds(m.truncated.declared)}, ${fmtSeconds(m.durationSec)} could be decoded.`, tone: "warning" });
+  if (m.sampled) out.push({ text: tr("Too large to decode whole: levels, loudness and spectrum come from {count} windows of {sec} s ({share}% of the audio). Duration and bitrate are exact.", { count: m.sampled.count, sec: m.sampled.windowSec, share: dec(m.sampled.share * 100, 1) }), tone: "warning" });
+  if (m.truncated) out.push({ text: tr("The file ends before its declared length: the header says {declared}, {decoded} could be decoded.", { declared: fmtSeconds(m.truncated.declared), decoded: fmtSeconds(m.durationSec) }), tone: "warning" });
   const tags = (header && header.tags) || {};
-  if (tags.Title) out.push({ text: `Tagged as "${defang(tags.Title)}"${tags.Artist ? ` by ${defang(tags.Artist)}` : ""}.`, tone: "good" });
+  if (tags.Title) out.push({ text: taggedText(tags), tone: "good" });
   return out;
+}
+
+function taggedText(tags) {
+  const title = defang(tags.Title);
+  return tags.Artist ? tr("Tagged as \"{title}\" by {artist}.", { title, artist: defang(tags.Artist) }) : tr("Tagged as \"{title}\".", { title });
 }
 
 function insightsFor(m, header) {
@@ -275,28 +329,21 @@ export function spectrumFocus(bars) {
   return bars[index].value - neighbours >= SPECTRUM_PEAK_DB ? { index, label: bars[index].label } : undefined;
 }
 
-/** "Low mids (250-500 Hz)" -> "in 250-500 Hz": the centre of the tonal-balance donut names the band, not the share of everything. */
-function bandCaption(d) {
-  const range = /\(([^)]*)\)/.exec(d.label);
-  if (!range) return d.label.toLowerCase();
-  return range[1].startsWith("below") ? range[1] : `in ${range[1]}`;
-}
-
 function tonalSection(m) {
   const data = m.tonal.filter((d) => d.value > 0);
-  return section("donut", "aud-tonal", "Tonal balance", { span: 4, data, subtitle: "Share of the signal's energy per band", ...donutCentre(data, "of energy", bandCaption) });
+  return section("donut", "aud-tonal", tr("Tonal balance"), { span: 4, data, subtitle: tr("Share of the signal's energy per band"), ...donutCentre(data, tr("of energy"), bandCaption) });
 }
 
 function decodedStory(m, header, sampleRate) {
   return [
-    section("kpis", "aud-kpis", "At a glance", { span: 12, items: kpiItems(m, header, sampleRate) }),
+    section("kpis", "aud-kpis", tr("At a glance"), { span: 12, items: kpiItems(m, header, sampleRate) }),
     waveformSection(m),
     spectrogramSection(m),
-    section("bar", "aud-spectrum", "Spectrum", {
-      subtitle: "Energy per frequency band (log-spaced bands)", orientation: "v", span: 8, valueLabel: "dB above a floor 60 dB below the loudest band", data: m.bars, focus: spectrumFocus(m.bars),
+    section("bar", "aud-spectrum", tr("Spectrum"), {
+      subtitle: tr("Energy per frequency band (log-spaced bands)"), orientation: "v", span: 8, valueLabel: tr("dB above a floor 60 dB below the loudest band"), data: m.bars, focus: spectrumFocus(m.bars),
     }),
     tonalSection(m),
-    section("keyvalue", "aud-format", "Format and tags", { span: 6, pairs: tagPairs(header, sampleRate, m) }),
+    section("keyvalue", "aud-format", tr("Format and tags"), { span: 6, pairs: tagPairs(header, sampleRate, m) }),
   ];
 }
 
@@ -304,36 +351,40 @@ function decodedStory(m, header, sampleRate) {
 
 /** Why no samples were decoded, in words that name the real cause. */
 export function reasonText(reason, info) {
-  const left = "so waveform, loudness and spectrum are left out. Everything below comes from the file header.";
-  if (reason && reason.kind === "size") return `This ${info.label} is larger than the ${reason.limitMb} MB this report decodes in memory, ${left}`;
-  if (reason && reason.kind === "length") return `This audio is longer than ${MAX_DECODE_SECONDS / 60} minutes, which is more than this report decodes in memory, ${left}`;
-  return "The browser's audio decoder could not read this file, so waveform, loudness and spectrum are left out instead of guessed.";
+  if (reason && reason.kind === "size") return tr("This {label} is larger than the {limit} MB this report decodes in memory, so waveform, loudness and spectrum are left out. Everything below comes from the file header.", { label: tr(info.label), limit: reason.limitMb });
+  if (reason && reason.kind === "length") return tr("This audio is longer than {minutes} minutes, which is more than this report decodes in memory, so waveform, loudness and spectrum are left out. Everything below comes from the file header.", { minutes: MAX_DECODE_SECONDS / 60 });
+  return tr("The browser's audio decoder could not read this file, so waveform, loudness and spectrum are left out instead of guessed.");
 }
 
 async function headerOnlyStory(file, header, info, ctx) {
   const f = await computeDna(file, fileInfoOf(file), { detected: info, onProgress: ctx.onProgress, signal: ctx.signal });
-  const items = [{ label: "Duration", value: header.durationSec ? fmtDuration(header.durationSec) : "unknown" }, { label: "File size", value: humanBytes(file.size) }];
-  if (header.sampleRate) items.push({ label: "Sample rate", value: kHz(header.sampleRate) });
-  if (header.channels) items.push({ label: "Channels", value: channelWord(header.channels) });
-  if (header.bitrate) items.push({ label: "Bitrate", value: Math.round(header.bitrate / 1000), unit: "kbps", hint: "file size over header duration" });
+  const items = [{ label: tr("Duration"), value: header.durationSec ? fmtDuration(header.durationSec) : tr("unknown") }, { label: tr("File size"), value: humanBytes(file.size) }];
+  if (header.sampleRate) items.push({ label: tr("Sample rate"), value: kHz(header.sampleRate) });
+  if (header.channels) items.push({ label: tr("Channels"), value: channelWord(header.channels) });
+  if (header.bitrate) items.push({ label: tr("Bitrate"), value: Math.round(header.bitrate / 1000), unit: "kbps", hint: tr("file size over header duration") });
   const entropy = dnaParts.entropyLineSection(f);
   return [
-    section("kpis", "aud-kpis", "From the file header", { span: 12, items }),
-    section("keyvalue", "aud-format", "Format and tags", { span: 6, pairs: tagPairs(header, header.sampleRate || 0, null) }),
+    section("kpis", "aud-kpis", tr("From the file header"), { span: 12, items }),
+    section("keyvalue", "aud-format", tr("Format and tags"), { span: 6, pairs: tagPairs(header, header.sampleRate || 0, null) }),
     { ...entropy, id: "aud-entropy", span: 12 },
   ];
 }
 
+function headerOnlyHeadline(header, info) {
+  const format = tr(info.label);
+  const label = withArticle(header.durationSec ? tr("{duration} {label}", { duration: fmtSeconds(header.durationSec), label: format }) : format);
+  const parts = [header.codec, header.sampleRate ? kHz(header.sampleRate) : "", header.channels ? channelInSentence(header.channels) : ""].filter(Boolean);
+  return parts.length ? tr("{label} ({parts}). Its waveform was not measured, so this report stays with the facts from the header.", { label, parts: listJoin(parts) }) : tr("{label}. Its waveform was not measured, so this report stays with the facts from the header.", { label });
+}
+
 function headerOnlyProfile(file, header, info, story, reason) {
   const named = fileInfoOf(file);
-  const parts = [header.codec, header.sampleRate ? kHz(header.sampleRate) : "", header.channels ? channelWord(header.channels).toLowerCase() : ""].filter(Boolean);
-  const label = `${header.durationSec ? `${fmtSeconds(header.durationSec)} ` : ""}${info.label}`;
   return {
-    kind: "audio", title: named.name, subtitle: `${info.label} · ${header.durationSec ? fmtDuration(header.durationSec) : humanBytes(file.size)}`,
-    headline: `${articleCap(label)} ${label}${parts.length ? ` (${parts.join(", ")})` : ""}. Its waveform was not measured, so this report stays with the facts from the header.`,
+    kind: "audio", title: named.name, subtitle: `${tr(info.label)} · ${header.durationSec ? fmtDuration(header.durationSec) : humanBytes(file.size)}`,
+    headline: headerOnlyHeadline(header, info),
     insights: [{ text: reasonText(reason, info), tone: "warning" }],
-    heroSection: "aud-entropy", tabs: [{ id: "story", title: "Overview", sections: story }],
-    notes: ["The numbers above come straight from the container header; nothing was decoded."],
+    heroSection: "aud-entropy", tabs: [{ id: "story", title: tr("Overview"), sections: story }],
+    notes: [tr("The numbers above come straight from the container header; nothing was decoded.")],
   };
 }
 
@@ -407,7 +458,7 @@ function hasSamples(decoded) {
 
 async function audioFallback(file, header, info, ctx, reason) {
   if (header && (header.sampleRate || header.durationSec)) return headerOnlyProfile(file, header, info, await headerOnlyStory(file, header, info, ctx), reason);
-  return analyzeBinary(file, ctx, info, { kind: "audio", notes: [`This browser could not decode ${info.label}.`] });
+  return analyzeBinary(file, ctx, info, { kind: "audio", notes: [tr("This browser could not decode {label}.", { label: tr(info.label) })] });
 }
 
 /** The header declares a longer file than what could be decoded: it was cut off. Only trusted when the header length is exact. */
@@ -427,30 +478,35 @@ function measureDecoded(decoded) {
   return m;
 }
 
+const VIA_NOTES = {
+  "Web Audio decoder": msg("Decoded with the Web Audio decoder."),
+  "built-in WAV reader": msg("Decoded with the built-in WAV reader."),
+};
+
 function audioNotes(m, decoded) {
-  const notes = ["Loudness is approximate (ITU-R BS.1770 K-weighting with gating, without true-peak or loudness range)."];
-  notes.push(m.spec.peaks.length ? "The strongest frequencies are spectral peaks, not a melody detector." : "No pitch is given because no spectral peak stands out clearly from its surroundings.");
-  if (m.sampled) notes.push(`Only ${m.sampled.count} windows of ${m.sampled.windowSec} s were read and measured (${round(m.sampled.share * 100, 1)}% of the audio): peak, loudness, silence share, spectrum and waveform are therefore estimates for the whole file. Duration and bitrate come from the header.`);
-  if (m.truncated) notes.push(`The header declares ${fmtSeconds(m.truncated.declared)} but the file holds ${fmtSeconds(m.durationSec)} of audio, so it is cut off. The bitrate is left out because it would mix the full length with a partial file.`);
-  return [...notes, `Decoded with the ${decoded.via}.`];
+  const notes = [tr("Loudness is approximate (ITU-R BS.1770 K-weighting with gating, without true-peak or loudness range).")];
+  notes.push(m.spec.peaks.length ? tr("The strongest frequencies are spectral peaks, not a melody detector.") : tr("No pitch is given because no spectral peak stands out clearly from its surroundings."));
+  if (m.sampled) notes.push(tr("Only {count} windows of {sec} s were read and measured ({share}% of the audio): peak, loudness, silence share, spectrum and waveform are therefore estimates for the whole file. Duration and bitrate come from the header.", { count: m.sampled.count, sec: m.sampled.windowSec, share: dec(m.sampled.share * 100, 1) }));
+  if (m.truncated) notes.push(tr("The header declares {declared} but the file holds {actual} of audio, so it is cut off. The bitrate is left out because it would mix the full length with a partial file.", { declared: fmtSeconds(m.truncated.declared), actual: fmtSeconds(m.durationSec) }));
+  return [...notes, tr(VIA_NOTES[decoded.via])];
 }
 
 /** @returns {Promise<object>} PartialProfile for an audio file */
 export async function analyzeAudio(file, ctx = {}, info = {}) {
   const named = fileInfoOf(file);
-  if (ctx.onProgress) ctx.onProgress(0.1, "Reading audio", { bytes: file.size });
+  if (ctx.onProgress) ctx.onProgress(0.1, tr("Reading audio"), { bytes: file.size });
   const { whole, bytes } = await readAudioBytes(file, info);
   const header = await audioHeader(file, bytes, info.family);
-  if (ctx.onProgress) ctx.onProgress(0.3, "Decoding audio");
+  if (ctx.onProgress) ctx.onProgress(0.3, tr("Decoding audio"));
   const { decoded, reason } = await decodeAudio(file, bytes, header, info, whole);
   if (!hasSamples(decoded)) return audioFallback(file, header, info, ctx, reason);
-  if (ctx.onProgress) ctx.onProgress(0.6, "Measuring audio", { samples: decoded.channels[0].length * decoded.channels.length });
+  if (ctx.onProgress) ctx.onProgress(0.6, tr("Measuring audio"), { samples: decoded.channels[0].length * decoded.channels.length });
   const m = measureDecoded(decoded);
   m.truncated = decoded.sampled ? null : truncationOf(header, m.durationSec);
   return {
-    kind: "audio", title: named.name, subtitle: `${info.label} · ${fmtDuration(m.durationSec)} · ${kHz(decoded.sampleRate)} · ${channelWord(m.channelCount)}`,
+    kind: "audio", title: named.name, subtitle: `${tr(info.label)} · ${fmtDuration(m.durationSec)} · ${kHz(decoded.sampleRate)} · ${channelWord(m.channelCount)}`,
     headline: headlineFor(m, header), insights: insightsFor(m, header), heroSection: "aud-waveform",
-    tabs: [{ id: "story", title: "Overview", sections: decodedStory(m, header, decoded.sampleRate) }],
+    tabs: [{ id: "story", title: tr("Overview"), sections: decodedStory(m, header, decoded.sampleRate) }],
     notes: audioNotes(m, decoded),
   };
 }

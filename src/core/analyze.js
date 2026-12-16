@@ -2,6 +2,7 @@
 // Any error thrown by a parser becomes an honest fallback profile, never a stack trace in the UI.
 // Only cancellation (AbortError) and an unreadable file escape as exceptions.
 import { detectKind } from "./detect.js";
+import { msg, tr } from "../i18n/core.js";
 import { KINDS, validateProfile } from "./profile.js";
 import {
   AnalysisError, abortError, assembleProfile, basicDnaSections, dnaNotes, fallbackPartial, formatBytes, isAbort,
@@ -14,11 +15,11 @@ export { AnalysisError, isAbort, formatBytes };
 
 /** Stages shown by the analysis theatre, in order. `onProgress(fraction, message, counters, stage)`. */
 export const STAGES = [
-  { id: "read", label: "Reading bytes" },
-  { id: "detect", label: "Detecting type" },
-  { id: "profile", label: "Profiling" },
-  { id: "dna", label: "File DNA" },
-  { id: "build", label: "Building charts" },
+  { id: "read", label: msg("Reading bytes") },
+  { id: "detect", label: msg("Detecting type") },
+  { id: "profile", label: msg("Profiling") },
+  { id: "dna", label: msg("File DNA") },
+  { id: "build", label: msg("Building charts") },
 ];
 
 const BAND = { read: [0, 0.04], detect: [0.04, 0.08], profile: [0.08, 0.8], dna: [0.8, 0.98] };
@@ -40,7 +41,7 @@ function normalizeInfo(info, file) {
   const { head: _head, ...rest } = base;
   const ext = (rest.ext || file.name.split(".").pop() || "").toLowerCase();
   const kind = file.size === 0 ? "empty" : KINDS.includes(rest.kind) ? rest.kind : "binary";
-  return { ...rest, kind, ext, mime: rest.mime || file.type || "application/octet-stream", label: rest.label || "Unknown file" };
+  return { ...rest, kind, ext, mime: rest.mime || file.type || "application/octet-stream", label: rest.label || tr("Unknown file") };
 }
 
 async function detectStep(file, head) {
@@ -73,7 +74,7 @@ async function execute(task, session, ctx) {
 
 async function profileStep(file, info, session, onProgress, signal) {
   const ctx = { onProgress: bandReporter(onProgress, "profile"), signal };
-  ctx.onProgress(0, `Reading ${info.label}`, {});
+  ctx.onProgress(0, tr("Reading {label}", { label: info.label }), {});
   try {
     return await execute({ name: "parse", kind: info.kind, file, info }, session, ctx);
   } catch (err) {
@@ -84,7 +85,7 @@ async function profileStep(file, info, session, onProgress, signal) {
 
 async function dnaStep(file, info, session, onProgress, signal) {
   const ctx = { onProgress: bandReporter(onProgress, "dna"), signal };
-  ctx.onProgress(0, "Fingerprinting bytes", {});
+  ctx.onProgress(0, tr("Fingerprinting bytes"), {});
   try {
     const out = await execute({ name: "dna", file, info }, session, ctx);
     const sections = out.sections.length ? out.sections : basicDnaSections(file, info);
@@ -106,19 +107,19 @@ function finalize(partial, file, info, dna) {
   const profile = assembleProfile(partial, file, info, dna);
   const problems = validateProfile(profile);
   if (problems.length === 0) return profile;
-  const why = new Error(`the result was incomplete (${problems[0]})`);
+  const why = new Error(tr("the result was incomplete ({problem})", { problem: problems[0] }));
   return assembleProfile(fallbackPartial(file, info, why), file, info, dna);
 }
 
 async function runPipeline(file, session, onProgress, signal) {
   const read = bandReporter(onProgress, "read");
   throwIfAborted(signal);
-  read(0, "Reading bytes", { bytesRead: 0, size: file.size });
+  read(0, tr("Reading bytes"), { bytesRead: 0, size: file.size });
   const head = await readHead(file);
-  read(1, "Reading bytes", { bytesRead: head.length, size: file.size });
+  read(1, tr("Reading bytes"), { bytesRead: head.length, size: file.size });
   throwIfAborted(signal);
   const info = await detectStep(file, head);
-  bandReporter(onProgress, "detect")(1, `Detected ${info.label}`, { type: info.label });
+  bandReporter(onProgress, "detect")(1, tr("Detected {label}", { label: info.label }), { type: info.label });
   throwIfAborted(signal);
   const partial = await profileStep(file, info, session, onProgress, signal);
   throwIfAborted(signal);
@@ -157,7 +158,7 @@ export async function analyzeFiles(files, opts = {}) {
   const profiles = [];
   for (let i = 0; i < files.length; i += 1) {
     const share = (f, message, counters, stage) => {
-      if (opts.onProgress) opts.onProgress((i + f) / files.length, `${files[i].name}: ${message}`, { ...counters, file: `${i + 1} of ${files.length}` }, stage);
+      if (opts.onProgress) opts.onProgress((i + f) / files.length, `${files[i].name}: ${message}`, { ...counters, file: tr("{i} of {n}", { i: i + 1, n: files.length }) }, stage);
     };
     profiles.push(await analyzeOne(files[i], opts, share));
   }

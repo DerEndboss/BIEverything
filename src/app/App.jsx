@@ -15,6 +15,8 @@ import { useSession } from "./useSession.js";
 import { useSample } from "./useSample.js";
 import { useTheme } from "./useTheme.js";
 import { useBackStack } from "./useBackStack.js";
+import { tr } from "../i18n/core.js";
+import { useLang } from "../i18n/index.js";
 import { sessionName, usePhaseEffects } from "./usePhaseEffects.js";
 import { makeSample } from "../core/samples.js";
 
@@ -28,7 +30,7 @@ function fieldMode(phase, dragging) {
 function Veil({ show }) {
   return (
     <div className="veil" data-show={show ? "true" : "false"} aria-hidden="true">
-      <p>Drop to analyse another file</p>
+      <p>{tr("Drop to analyse another file")}</p>
     </div>
   );
 }
@@ -54,6 +56,14 @@ export default function App() {
   const { enter, leave } = useBackStack(reset);
   const streaming = phase === "working" || phase === "report";
   const sample = useSample(files, streaming);
+  const lang = useLang();
+  // findings are worded while the file is analysed, so a language switch re-runs the analysis of the open files
+  const worded = useRef(lang);
+  useEffect(() => {
+    if (worded.current === lang) return;
+    worded.current = lang;
+    if (phase === "report" || phase === "working") retry();
+  }, [lang, phase, retry]);
 
   const begin = useCallback((list, skipped) => {
     enter();
@@ -65,7 +75,7 @@ export default function App() {
   const onPick = useCallback((list) => {
     const { files: picked, skipped, ignored } = filesFromInput(list);
     if (picked.length) begin(picked, skipped);
-    else if (ignored > 0) showNotice(NOTICES.junk);
+    else if (ignored > 0) showNotice(tr(NOTICES.junk));
   }, [begin, showNotice]);
 
   const onSample = useCallback((id) => begin([makeSample(id)], 0), [begin]);

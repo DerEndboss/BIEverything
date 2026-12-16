@@ -1,19 +1,27 @@
 // Report chrome above the tabs: shell bar (export only), hero (headline + file facts) and the insight strip.
 import { esc, fmtBytes, fmtDate, clip } from "./format.js";
 import { toneGlyph } from "./charts/kpis.js";
+import { getLang, msg, tr } from "../i18n/core.js";
 
-const KIND_LABEL = { tabular: "Tabular data", pdf: "PDF document", text: "Text", image: "Image", audio: "Audio", video: "Video", archive: "Archive", binary: "Binary data", empty: "Empty file" };
+const KIND_LABEL = {
+  tabular: msg("Tabular data"), pdf: msg("PDF document"), text: msg("Text"), image: msg("Image"), audio: msg("Audio"),
+  video: msg("Video"), archive: msg("Archive"), binary: msg("Binary data"), empty: msg("Empty file"),
+};
 const TONES = ["info", "good", "warning", "critical", "fun"];
 export const INSIGHTS_COLLAPSED = 4;
 
 // ---- headline highlight ----------------------------------------------------------------------
 // a number with its unit stays together ("64.0 KiB", "40%", "1.00M", "268.2x"); a bare dimension sign is not a unit
 // never inside a word or file name (bomb2g.gz, report2024.csv, H.264, 3.csv) and never a date or clock time
-const NUM_RE = /(?<![\w.]|\d[-:/])\d+(?:,\d{3})*(?:\.\d+)?(?:\s?(?:%|[KMGT]i?B\b|B\b)|[KMB]\b|x\b)?(?![\w]|\.[A-Za-z]|[-:/]\d)/g;
+// Grouping and decimal marks follow the language: 161,963.1 in English, 161.963,1 in German, 1,61,963.1 in Hindi.
+const COMMA_DECIMAL = /\d+(?:\.\d{3})*(?:,\d+)?/.source;
+const FIGURES = { de: COMMA_DECIMAL, es: COMMA_DECIMAL, hi: /\d+(?:,\d{2,3})*(?:\.\d+)?/.source };
+const DOT_DECIMAL = /\d+(?:,\d{3})*(?:\.\d+)?/.source;
+const numberRe = () => new RegExp(String.raw`(?<![\w.]|\d[-:/])${FIGURES[getLang()] || DOT_DECIMAL}(?:\s?(?:%|[KMGT]i?B\b|B\b)|[KMB]\b|x\b)?(?![\w]|\.[A-Za-z]|[-:/]\d)`, "g");
 
 function findHighlight(text, wanted) {
   if (wanted && text.includes(wanted)) return { start: text.indexOf(wanted), text: wanted };
-  const hits = [...text.matchAll(NUM_RE)];
+  const hits = [...text.matchAll(numberRe())];
   // "1 page" is rarely the finding: prefer the first figure that is not a lone 1
   const pick = hits.find((m) => m[0] !== "1") || hits[0];
   return pick ? { start: pick.index, text: pick[0] } : null;
@@ -31,7 +39,8 @@ function headlineClass(text) {
 }
 
 // ---- insights --------------------------------------------------------------------------------
-const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// Unicode classes: letters of every script count, and so do combining marks (Hindi vowel signs are marks).
+const norm = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 
 function calloutTexts(raw) {
   const tabs = raw && Array.isArray(raw.tabs) ? raw.tabs : [];
@@ -59,36 +68,36 @@ export function insightStrip(p) {
       return `<li class="in t-${tone}"><svg viewBox="0 0 12 12" aria-hidden="true">${toneGlyph(tone)}</svg><span${i.text.length > 70 ? ` title="${esc(clip(i.text, 320))}"` : ""}>${esc(clip(i.text, 320))}</span></li>`;
     })
     .join("");
-  const more = p.insights.length > INSIGHTS_COLLAPSED ? `<button type="button" class="ins-more" hidden aria-expanded="false" aria-controls="bi-ins">Show all ${p.insights.length} findings</button>` : "";
-  return `<div class="ins-w"><ul class="ins" id="bi-ins" aria-label="Key findings">${items}</ul>${more}</div>`;
+  const more = p.insights.length > INSIGHTS_COLLAPSED ? `<button type="button" class="ins-more" hidden aria-expanded="false" aria-controls="bi-ins">${esc(tr("Show all {n} findings", { n: p.insights.length }))}</button>` : "";
+  return `<div class="ins-w"><ul class="ins" id="bi-ins" aria-label="${esc(tr("Key findings"))}">${items}</ul>${more}</div>`;
 }
 
 // ---- hero: slim identity strip, then the one-line verdict ---------------------------------------
 const MIME_LABEL = {
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel workbook",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word document",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint deck",
-  "application/vnd.ms-excel": "Excel workbook (legacy)",
-  "application/msword": "Word document (legacy)",
-  "application/vnd.ms-powerpoint": "PowerPoint deck (legacy)",
-  "application/vnd.oasis.opendocument.text": "OpenDocument text",
-  "application/vnd.oasis.opendocument.spreadsheet": "OpenDocument sheet",
-  "application/vnd.oasis.opendocument.presentation": "OpenDocument slides",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": msg("Excel workbook"),
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": msg("Word document"),
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": msg("PowerPoint deck"),
+  "application/vnd.ms-excel": msg("Excel workbook (legacy)"),
+  "application/msword": msg("Word document (legacy)"),
+  "application/vnd.ms-powerpoint": msg("PowerPoint deck (legacy)"),
+  "application/vnd.oasis.opendocument.text": msg("OpenDocument text"),
+  "application/vnd.oasis.opendocument.spreadsheet": msg("OpenDocument sheet"),
+  "application/vnd.oasis.opendocument.presentation": msg("OpenDocument slides"),
 };
 
 /** [label, shown, full] rows; a long MIME type is shown as its friendly name, the full string stays in the tooltip. */
 function metaRows(p) {
   const f = p.file;
-  const rows = [["File", f.name, f.name]];
-  if (p.title && p.title !== f.name) rows.push(["Title", p.title, p.title]);
-  if (f.size !== null) rows.push(["Size", fmtBytes(f.size), fmtBytes(f.size)]);
+  const rows = [[tr("File"), f.name, f.name]];
+  if (p.title && p.title !== f.name) rows.push([tr("Title"), p.title, p.title]);
+  if (f.size !== null) rows.push([tr("Size"), fmtBytes(f.size), fmtBytes(f.size)]);
   const ext = f.ext ? `.${f.ext.replace(/^\./, "")}` : "";
   const full = [ext, f.mime].filter(Boolean).join(" \u00b7 ");
-  const shown = [ext, MIME_LABEL[f.mime] || f.mime].filter(Boolean).join(" \u00b7 ");
-  if (full) rows.push(["Type", shown, full]);
+  const shown = [ext, Object.hasOwn(MIME_LABEL, f.mime) ? tr(MIME_LABEL[f.mime]) : f.mime].filter(Boolean).join(" \u00b7 ");
+  if (full) rows.push([tr("Type"), shown, full]);
   if (f.lastModified) {
     const d = `${fmtDate(f.lastModified)}${/:/.test(fmtDate(f.lastModified)) ? " UTC" : ""}`;
-    rows.push(["Modified", d, d]);
+    rows.push([tr("Modified"), d, d]);
   }
   return rows;
 }
@@ -97,12 +106,12 @@ function metaHtml(p) {
   const rows = metaRows(p)
     .map(([k, v, full]) => `<div class="mr"><dt>${esc(k)}</dt><dd title="${esc(full)}">${esc(clip(v, 140))}</dd></div>`)
     .join("");
-  return `<dl class="meta" aria-label="File facts">${rows}</dl>`;
+  return `<dl class="meta" aria-label="${esc(tr("File facts"))}">${rows}</dl>`;
 }
 
 export function hero(p) {
   const head = p.headline || p.title;
-  const kind = KIND_LABEL[p.kind] || "File";
+  const kind = tr(Object.hasOwn(KIND_LABEL, p.kind) ? KIND_LABEL[p.kind] : msg("File"));
   return (
     `<section class="hero" aria-labelledby="bi-h1"><div class="idbar"><div class="eyebrow"><span class="dot"></span><span>${esc(kind)}</span></div>${metaHtml(p)}</div>` +
     `<div class="hero-main"><h1 id="bi-h1" class="${headlineClass(head)}">${headlineHtml(head, p.highlight)}</h1>` +
@@ -121,7 +130,7 @@ export function topBar(p) {
   return (
     `<header class="top"><div class="brand">${BRAND}<span>BI Everything</span></div>` +
     `<div class="file"><span class="chip nm" title="${esc(p.file.name)}">${esc(p.file.name)}</span>` +
-    `<button type="button" class="icon-btn" id="bi-print" aria-label="Print or save as PDF" title="Print / save as PDF">${PRINT}</button>` +
-    `<button type="button" class="icon-btn" id="bi-theme" aria-label="Switch theme" title="Switch theme">${SUN}${MOON}</button></div></header>`
+    `<button type="button" class="icon-btn" id="bi-print" aria-label="${esc(tr("Print or save as PDF"))}" title="${esc(tr("Print / save as PDF"))}">${PRINT}</button>` +
+    `<button type="button" class="icon-btn" id="bi-theme" aria-label="${esc(tr("Switch theme"))}" title="${esc(tr("Switch theme"))}">${SUN}${MOON}</button></div></header>`
   );
 }

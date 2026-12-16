@@ -3,11 +3,18 @@
 // a grey "Other" bar; ordered or non-additive charts (spectrum bands, byte ranges, averages) are never folded.
 import { esc, toNum, fmtValue, fmtPct, clip } from "../format.js";
 import { r1, extent, niceScale, linear } from "./scale.js";
-import { labelColors, tipAttrs, svgOpen, barPath, yAxis, yMargin, legend, textWidth, plotSize, focusSpec, focusState, stateColor, fitLabel, accentText } from "./kit.js";
+import { locale, msg, tr } from "../../i18n/core.js";
+import { isOtherName, labelColors, tipAttrs, svgOpen, barPath, yAxis, yMargin, legend, textWidth, plotSize, focusSpec, focusState, stateColor, fitLabel, accentText } from "./kit.js";
 
 const H_CAP = 15;
 const V_CAP = 48;
 const NON_ADDITIVE = /%|×|\b(?:average|mean|median|avg|rates?|ratios?|pearson|db|per|scores?|index|percent)\b/i;
+// The same judgement for translated reports: parsers that do not set `additive` word these titles and value labels with
+// tr(), so they are recognised through tr() of the English wording. User-supplied column names still hit NON_ADDITIVE.
+const NON_ADDITIVE_NAMES = [
+  msg("Words per page"), msg("Words per section"), msg("Words per chapter"), msg("Words per slide"), msg("Pearson r"),
+  msg("average"), msg("median"),
+];
 
 /** Matrix form: cats[], groups[] ('' = one unnamed series), vals[cat][group]. */
 export function prepareBars(sec) {
@@ -31,14 +38,18 @@ function rowTotal(row) {
 
 /** A parser-supplied remainder bar ("Other (4)") is drawn in the neutral colour like a folded tail. */
 function isOtherLabel(label, m, i) {
-  return (m.hasOther && i === m.cats.length - 1) || /^Other\b/i.test(label);
+  return (m.hasOther && i === m.cats.length - 1) || isOtherName(label);
 }
 
 /** True when summing the bars (a share of total, an "Other" bucket) is meaningful: counts, totals, bytes. */
 export function isAdditive(sec) {
   if (sec.additive === true) return true;
   if (sec.additive === false) return false;
-  return !NON_ADDITIVE.test(`${sec.valueLabel || ""} ${sec.title || ""}`);
+  const text = `${sec.valueLabel || ""} ${sec.title || ""}`;
+  if (NON_ADDITIVE.test(text)) return false;
+  if (locale() === "en-US") return true;
+  const lower = text.toLowerCase();
+  return !NON_ADDITIVE_NAMES.some((name) => lower.includes(tr(name).toLowerCase()));
 }
 
 /** Keep the largest categories (in input order) and sum the remaining tail into "Other". */
@@ -55,15 +66,15 @@ export function foldTail(m, cap, additive = true) {
       vals.push(m.vals[i]);
     } else m.vals[i].forEach((v, g) => v !== null && (other[g] = (other[g] ?? 0) + v));
   });
-  return { ...m, cats: [...cats, `Other (${m.cats.length - cap + 1} more)`], vals: [...vals, other], folded: m.cats.length - cap + 1, hasOther: true };
+  return { ...m, cats: [...cats, tr("Other ({n} more)", { n: m.cats.length - cap + 1 })], vals: [...vals, other], folded: m.cats.length - cap + 1, hasOther: true };
 }
 
 function groupNames(m, sec) {
-  return m.hasGroups ? m.groups.map((g) => g || "—") : [String(sec.valueLabel || "Value")];
+  return m.hasGroups ? m.groups.map((g) => g || "—") : [String(sec.valueLabel || tr("Value"))];
 }
 
 function barTable(m, sec) {
-  const head = [sec.labelHeader || "Category", ...groupNames(m, sec)];
+  const head = [sec.labelHeader || tr("Category"), ...groupNames(m, sec)];
   return { head, rows: m.cats.map((c, i) => [c, ...m.vals[i].map((v) => fmtValue(v, sec.unit))]) };
 }
 
@@ -87,7 +98,7 @@ function bounds(m, stacked) {
 function shareText(v, total, sec) {
   const parts = [];
   if (sec.valueLabel) parts.push(String(sec.valueLabel));
-  if (isAdditive(sec) && total > 0 && v >= 0) parts.push(`${fmtPct(v / total, v / total < 0.1 ? 1 : 0)} of total`);
+  if (isAdditive(sec) && total > 0 && v >= 0) parts.push(tr("{pct} of total", { pct: fmtPct(v / total, v / total < 0.1 ? 1 : 0) }));
   return parts.join(" · ");
 }
 
@@ -245,7 +256,7 @@ function horizontal(m, sec, stacked, hasNeg, fx) {
   const style = hbStyle(lo, hi, f, texts);
   const zero = lo < 0 ? `<i class="hb-z" style="left:${hbAt(f(0))}"></i>` : "";
   const items = m.hasGroups ? cols.map((c) => ({ name: c.name, color: c.css })) : [];
-  return `<div class="hb${lo < 0 ? " has-neg" : ""}" role="img" aria-label="${esc(sec.title || "Bar chart")}" style="${style}">${zero}${rows.join("")}</div>${legend(items)}`;
+  return `<div class="hb${lo < 0 ? " has-neg" : ""}" role="img" aria-label="${esc(sec.title || tr("Bar chart"))}" style="${style}">${zero}${rows.join("")}</div>${legend(items)}`;
 }
 
 // ---- vertical (SVG) ---------------------------------------------------------------------------
@@ -364,7 +375,7 @@ function vertical(m, sec, stacked, ctx, fx) {
   const marks = !m.hasGroups ? singleCols(m, sec, geo) : stacked ? stackedCols(m, sec, geo, cols) : groupedCols(m, sec, geo, cols);
   const head = title ? `<text class="tl" x="${r1(left - 8)}" y="10">${esc(clip(title, Math.max(8, Math.floor((w - left) / 6.4))))}</text>` : "";
   const svg =
-    svgOpen(w, h, sec.title || "Column chart") +
+    svgOpen(w, h, sec.title || tr("Column chart")) +
     yAxis(dom.ticks, dom.step, yOf, left, w - right) +
     `<line class="ax" x1="${r1(left)}" x2="${r1(w - right)}" y1="${r1(geo.base)}" y2="${r1(geo.base)}"/>` +
     marks +
@@ -399,6 +410,6 @@ export function barChart(sec, ctx = {}) {
   const stacked = Boolean(sec.stacked) && m.hasGroups && !hasNeg;
   const fx = { i: barFocusIndex(sec, base, m) };
   const html = vert ? vertical(m, sec, stacked, ctx, fx) : horizontal(m, sec, stacked, hasNeg, fx);
-  const note = m.folded ? `The ${m.folded} smallest categories are combined into one grey "Other" bar; the table view lists every category.` : undefined;
+  const note = m.folded ? tr("The {n} smallest categories are combined into one grey \"Other\" bar; the table view lists every category.", { n: m.folded }) : undefined;
   return { html, table: barTable(base, sec), note };
 }

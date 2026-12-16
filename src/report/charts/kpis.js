@@ -1,12 +1,13 @@
 // KPI tiles with sparkline and status pill (server-side only).
 import { esc, isNum, toNum, fmtKpi, fmtNum } from "../format.js";
 import { r1, extent } from "./scale.js";
+import { msg, tr } from "../../i18n/core.js";
 
 const STATUS = {
-  good: { label: "Good", glyph: '<circle cx="6" cy="6" r="5"/><path d="M3.4 6.2l1.8 1.8 3.4-3.6"/>' },
-  warning: { label: "Warning", glyph: '<path d="M6 1.2l5 9H1z"/><path d="M6 4.6v2.6M6 8.6v.1"/>' },
-  serious: { label: "Serious", glyph: '<path d="M6 .8l5.2 5.2L6 11.2.8 6z"/><path d="M6 3.6v3M6 8v.1"/>' },
-  critical: { label: "Critical", glyph: '<path d="M3.8.8h4.4l3 3v4.4l-3 3H3.8l-3-3V3.8z"/><path d="M4.2 4.2l3.6 3.6M7.8 4.2L4.2 7.8"/>' },
+  good: { label: msg("Good"), glyph: '<circle cx="6" cy="6" r="5"/><path d="M3.4 6.2l1.8 1.8 3.4-3.6"/>' },
+  warning: { label: msg("Warning"), glyph: '<path d="M6 1.2l5 9H1z"/><path d="M6 4.6v2.6M6 8.6v.1"/>' },
+  serious: { label: msg("Serious"), glyph: '<path d="M6 .8l5.2 5.2L6 11.2.8 6z"/><path d="M6 3.6v3M6 8v.1"/>' },
+  critical: { label: msg("Critical"), glyph: '<path d="M3.8.8h4.4l3 3v4.4l-3 3H3.8l-3-3V3.8z"/><path d="M4.2 4.2l3.6 3.6M7.8 4.2L4.2 7.8"/>' },
 };
 
 const TONE_GLYPH = {
@@ -23,7 +24,13 @@ export function toneGlyph(tone) {
 export function statusPill(status, text) {
   const s = STATUS[status];
   if (!s) return "";
-  return `<span class="pill st-${status}"><svg viewBox="0 0 12 12" aria-hidden="true">${s.glyph}</svg>${esc(text || s.label)}</span>`;
+  return `<span class="pill st-${status}"><svg viewBox="0 0 12 12" aria-hidden="true">${s.glyph}</svg>${esc(text || tr(s.label))}</span>`;
+}
+
+/** Figures print large, short texts smaller, and long texts (a period, a name) smaller still so they break into even lines. */
+function sizeClass(text) {
+  if (text.length > 16) return " kv-s kv-l";
+  return text.length > 11 ? " kv-s" : "";
 }
 
 export function sparkline(values) {
@@ -53,7 +60,7 @@ function valueHtml(item) {
   const text = n !== null ? fmtKpi(n) : String(item.value ?? "\u2014");
   const full = n !== null ? ` title="${esc(fmtNum(n))}"` : "";
   const unit = item.unit ? `<small class="ku">${esc(item.unit)}</small>` : "";
-  return `<b class="kv${text.length > 11 ? " kv-s" : ""}"${countAttrs(n)}${full}>${esc(text)}</b>${unit}`;
+  return `<b class="kv${sizeClass(text)}"${countAttrs(n)}${full}>${esc(text)}</b>${unit}`;
 }
 
 function tile(item) {

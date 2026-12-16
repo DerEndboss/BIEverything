@@ -44,9 +44,23 @@ src/app/                 React shell: landing, drop field, analysis theatre, pre
 - Tests sit next to the code as `*.test.js(x)` and run in jsdom. Fixtures are generated inside the test (CSV strings,
   tiny hand-built PDFs, PNGs and ZIPs via fflate). No binary fixtures in the repo.
 - Lowercase conventional commits (`feat:`, `fix:`, `docs:`, `chore:` ...).
-- UI text, comments and docs are English.
+- Comments and docs are English. UI text is written in English in the code and shown in five languages, see below.
 - Design tokens: dark default `#0b0e17`, light paper `#f6f4ef`, UI accent `#db62be` (never a chart series colour).
   Fonts: Bricolage Grotesque, Hanken Grotesk, JetBrains Mono (bundled, no CDN). See `docs/DESIGN.md`.
+
+## Languages
+
+English, German, Spanish, Simplified Chinese, Hindi (`src/i18n/`). The English template is the key:
+`tr("{n} findings", { n })`, `trn(n, one, other, vars)`, `msg()` for module-level constants, `num`/`fixed` for displayed numbers.
+
+- Dictionaries are `src/i18n/dict/<area>/<lang>.js`, lazy-loaded and merged per language. **New text needs all four
+  entries**; `src/i18n/i18n.test.js` scans the sources and fails otherwise (literals must be double-quoted, on one line).
+- The merge is flat: the same English key in two areas gets one translation. Give a second meaning its own key.
+- Findings are worded at analysis time. The worker receives the language with every task, and a language switch re-runs
+  the analysis of the open files.
+- The report's inline client script cannot import the dictionary; its strings are inlined by the renderer.
+- Never branch on display text (`info.label` is translated, `info.labelEn` is the original; non-additive charts set `additive: false`).
+- The choice is stored in `localStorage["bie:lang"]` only after an active pick; a first visit follows the browser.
 
 ## Pitfalls
 

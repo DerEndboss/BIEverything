@@ -26,6 +26,8 @@ not made-up figures.
   <img src="docs/screenshots/report-sales.png" alt="A report for a sales CSV: KPIs, charts and a table" width="49%">
 </p>
 
+The app, the findings and the exported report speak English, Deutsch, Español, 简体中文 and हिन्दी.
+
 ## What it does
 
 | Input | What the report contains |

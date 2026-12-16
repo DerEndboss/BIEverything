@@ -1,6 +1,7 @@
 // EXIF reading via exifr (loaded lazily, so it only costs bytes when an image with metadata shows up).
 // JPEG, TIFF, HEIC and AVIF carry EXIF in a way exifr finds itself; WebP ("EXIF" chunk) and PNG ("eXIf" chunk) are unwrapped here.
-import { round, asciiAt, u32, defang } from "./util.js";
+import { round, dec, asciiAt, u32, defang, listJoin } from "./util.js";
+import { tr, msg, fixed } from "../../i18n/core.js";
 
 const SKIP = /^(MakerNote|UserComment|ComponentsConfiguration|FileSource|SceneType|CFAPattern|PrintIM|ThumbnailImage|Padding|ExifToolVersion|GPS|latitude|longitude)/;
 
@@ -9,7 +10,7 @@ export const EXIF_FAMILIES = new Set(["jpeg", "tiff", "heic", "avif", "webp", "p
 
 function fmtShutter(v) {
   if (!Number.isFinite(v) || v <= 0) return null;
-  return v >= 1 ? `${round(v, 1)} s` : `1/${Math.round(1 / v)} s`;
+  return tr("{n} s", { n: v >= 1 ? dec(v, 1) : `1/${Math.round(1 / v)}` });
 }
 
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -29,15 +30,21 @@ export function exifDateText(v) {
 const STRINGIFY = {
   string: (v) => defang(exifDateText(v) || v.trim().slice(0, 160)) || null,
   number: (v) => (Number.isFinite(v) ? String(round(v, 4)) : null),
-  boolean: (v) => (v ? "yes" : "no"),
+  boolean: (v) => (v ? tr("yes") : tr("no")),
 };
 
 function stringify(v) {
   if (v instanceof Date) return exifDateText(v);
   if (v instanceof Uint8Array) return v.length <= 8 && v.every((x) => x >= 32 && x < 127) ? String.fromCharCode(...v) : null;
-  if (Array.isArray(v)) return v.length <= 8 && v.every((x) => typeof x === "number" || typeof x === "string") ? v.join(", ") : null;
+  if (Array.isArray(v)) return v.length <= 8 && v.every((x) => typeof x === "number" || typeof x === "string") ? listJoin(v) : null;
   const fn = STRINGIFY[typeof v];
   return fn ? fn(v) : null;
+}
+
+function coordinateText(la, lo) {
+  const vars = { lat: fixed(Math.abs(la), 2), lon: fixed(Math.abs(lo), 2) };
+  if (la >= 0) return lo >= 0 ? tr("{lat}° N, {lon}° E", vars) : tr("{lat}° N, {lon}° W", vars);
+  return lo >= 0 ? tr("{lat}° S, {lon}° E", vars) : tr("{lat}° S, {lon}° W", vars);
 }
 
 /** Latitude/longitude rounded to two decimals (about 1 km): exported reports get shared. */
@@ -45,27 +52,27 @@ export function roundedGps(lat, lon) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const la = round(lat, 2);
   const lo = round(lon, 2);
-  return { lat: la, lon: lo, text: `${Math.abs(la).toFixed(2)}° ${la >= 0 ? "N" : "S"}, ${Math.abs(lo).toFixed(2)}° ${lo >= 0 ? "E" : "W"}` };
+  return { lat: la, lon: lo, text: coordinateText(la, lo) };
 }
 
 const pick = (tags, keys) => keys.map(([k, label, fmt]) => {
   const raw = tags[k];
   const v = fmt ? fmt(raw) : stringify(raw);
-  return v ? { k: label, v } : null;
+  return v ? { k: tr(label), v } : null;
 }).filter(Boolean);
 
 /** Turn raw exifr output into report-ready groups. Pure, so it is testable without exifr. */
 export function summarizeExif(tags) {
   if (!tags || typeof tags !== "object") return null;
   const camera = pick(tags, [
-    ["Make", "Camera make"], ["Model", "Camera model"], ["LensModel", "Lens"], ["Software", "Software"], ["Artist", "Artist"], ["Copyright", "Copyright"],
+    ["Make", msg("Camera make")], ["Model", msg("Camera model")], ["LensModel", msg("Lens")], ["Software", msg("Software")], ["Artist", msg("Artist")], ["Copyright", msg("Copyright")],
   ]);
   const shot = pick(tags, [
-    ["DateTimeOriginal", "Taken"], ["CreateDate", "Created"], ["ModifyDate", "Modified"], ["ExposureTime", "Shutter", fmtShutter],
-    ["FNumber", "Aperture", (v) => (Number.isFinite(v) ? `f/${round(v, 1)}` : null)], ["ISO", "ISO"],
-    ["FocalLength", "Focal length", (v) => (Number.isFinite(v) ? `${round(v, 1)} mm` : null)],
-    ["FocalLengthIn35mmFormat", "35 mm equivalent", (v) => (Number.isFinite(v) ? `${round(v, 0)} mm` : null)],
-    ["ExposureProgram", "Exposure program"], ["MeteringMode", "Metering"], ["Flash", "Flash"], ["WhiteBalance", "White balance"], ["Orientation", "Orientation"],
+    ["DateTimeOriginal", msg("Taken")], ["CreateDate", msg("Created")], ["ModifyDate", msg("Modified")], ["ExposureTime", msg("Shutter"), fmtShutter],
+    ["FNumber", msg("Aperture"), (v) => (Number.isFinite(v) ? `f/${dec(v, 1)}` : null)], ["ISO", "ISO"],
+    ["FocalLength", msg("Focal length"), (v) => (Number.isFinite(v) ? `${dec(v, 1)} mm` : null)],
+    ["FocalLengthIn35mmFormat", msg("35 mm equivalent"), (v) => (Number.isFinite(v) ? `${dec(v, 0)} mm` : null)],
+    ["ExposureProgram", msg("Exposure program")], ["MeteringMode", msg("Metering")], ["Flash", msg("Flash")], ["WhiteBalance", msg("White balance")], ["Orientation", msg("Orientation")],
   ]);
   const gps = roundedGps(tags.latitude, tags.longitude);
   const rows = [];

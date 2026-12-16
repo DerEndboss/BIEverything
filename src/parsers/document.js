@@ -12,6 +12,7 @@ import { OFFICE_LABEL } from "./document/office.js";
 import { readBytes, extOf, sanitize, attemptAsync } from "./document/util.js";
 import { ensureInsights } from "./document/insights.js";
 import { detectKind } from "../core/detect.js";
+import { tr, msg } from "../i18n/core.js";
 
 const ZIP_EXTS = new Set(["zip", "jar", "war", "apk", "aab", "docx", "pptx", "xlsx", "odt", "ods", "odp", "epub", "whl", "xpi", "crx", "ear", "nupkg", "vsix", "ipa", "kmz", "sketch"]);
 const GZ_EXTS = new Set(["gz", "tgz", "gzip"]);
@@ -44,7 +45,7 @@ export function sniffDocumentFamily(name, head, info = {}) {
   return familyByMagic(head) || familyByExtension(extOf(name), info) || "text";
 }
 
-const FAMILY_LABEL = { zip: "ZIP archive", tar: "TAR archive", gzip: "GZIP file" };
+const FAMILY_LABEL = { zip: msg("ZIP archive"), tar: msg("TAR archive"), gzip: msg("GZIP file") };
 
 /** ZIP-based files carry their real name ("Word document"), not just "ZIP archive". */
 function zipLabel(name) {
@@ -67,10 +68,10 @@ const MEDIA_KINDS = new Set(["image", "audio", "video", "binary", "empty"]);
 
 /** Which parser should read the content of a gzip file? The same routing as for a file dropped directly. */
 async function routeInner(file, head, depth) {
-  const info = await attemptAsync(async () => detectKind(file, head), { kind: "binary", label: "Binary data" });
+  const info = await attemptAsync(async () => detectKind(file, head), { kind: "binary", label: msg("Binary data") });
   if (info.kind === "tabular") return { run: "tabular", info };
   if (MEDIA_KINDS.has(info.kind)) return { run: "media", info };
-  if (info.kind === "text" && nulShare(head) > NUL_LIMIT) return { run: "media", info: { ...info, kind: "binary", label: "Binary data" } };
+  if (info.kind === "text" && nulShare(head) > NUL_LIMIT) return { run: "media", info: { ...info, kind: "binary", label: msg("Binary data") } };
   return depth < MAX_DEPTH || info.kind === "text" ? { run: "document", info } : { run: "none", info };
 }
 
@@ -87,7 +88,7 @@ async function dispatch(file, ctx, info, depth, family) {
   if (family === "pdf") return (await import("./document/pdf.js")).analyzePdf(file, ctx);
   if (family === "text") return analyzeText(file, ctx);
   if (family === "container") return analyzeContainer(file, ctx, info);
-  const label = family === "zip" ? zipLabel(file.name) : FAMILY_LABEL[family];
+  const label = tr(family === "zip" ? zipLabel(file.name) : FAMILY_LABEL[family]);
   return analyzeArchive(file, ctx, family, label, (f, c) => analyzeInner(f, c, depth));
 }
 

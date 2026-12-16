@@ -1,6 +1,7 @@
 // Data-quality findings and the 0..1 quality score, all measured from the profile.
 import { qualityScore } from "./stats.js";
-import { pct, plural, fmt, fmtInt } from "./format.js";
+import { tr, trn } from "../../i18n/core.js";
+import { pct, fmt, fmtInt } from "./format.js";
 
 const isNumeric = (c) => c.type === "integer" || c.type === "decimal";
 
@@ -13,41 +14,49 @@ const issue = (severity, c, text) => ({ severity, column: c.name, text });
 
 function missingIssue(c) {
   if (c.missingShare < 0.02) return null;
-  return issue(c.missingShare >= 0.3 ? "critical" : "warning", c, `${c.name} is ${pct(c.missingShare)} empty (${fmtInt(c.missing)} missing values).`);
+  return issue(c.missingShare >= 0.3 ? "critical" : "warning", c, tr("{name} is {share} empty ({n} missing values).", { name: c.name, share: pct(c.missingShare), n: fmtInt(c.missing) }));
 }
 
-const LIKE = { date: "dates", boolean: "yes/no values" };
+function mixedText(c) {
+  const vars = { name: c.name, n: fmtInt(c.conflicts) };
+  if (c.type === "date") return trn(c.conflicts, "{name} mixes types: {n} value does not look like dates.", "{name} mixes types: {n} values do not look like dates.", vars);
+  if (c.type === "boolean") return trn(c.conflicts, "{name} mixes types: {n} value does not look like yes/no values.", "{name} mixes types: {n} values do not look like yes/no values.", vars);
+  return trn(c.conflicts, "{name} mixes types: {n} value does not look like numbers.", "{name} mixes types: {n} values do not look like numbers.", vars);
+}
 
 function mixedIssue(c) {
   if (!(c.conflicts > 0 && c.conflicts / Math.max(1, c.nonNull) >= 0.01)) return null;
-  return issue("warning", c, `${c.name} mixes types: ${plural(c.conflicts, "value")} do not look like ${LIKE[c.type] || "numbers"}.`);
+  return issue("warning", c, mixedText(c));
 }
 
-const constantIssue = (c) => (c.type === "constant" ? issue("info", c, `${c.name} holds the same value in every row.`) : null);
+const constantIssue = (c) => (c.type === "constant" ? issue("info", c, tr("{name} holds the same value in every row.", { name: c.name })) : null);
 
 function outlierIssue(c) {
-  return isNumeric(c) && outlierShare(c) >= 0.05 ? issue("info", c, `${c.name} has ${pct(outlierShare(c), 1)} outliers beyond 1.5 x IQR.`) : null;
+  return isNumeric(c) && outlierShare(c) >= 0.05 ? issue("info", c, tr("{name} has {share} outliers beyond 1.5 x IQR.", { name: c.name, share: pct(outlierShare(c), 1) })) : null;
 }
 
 function dateOrderIssue(c) {
-  return c.dateOrderAssumed ? issue("info", c, `${c.name} has dates like 03/05/2024; month-first was assumed because no value settles it.`) : null;
+  return c.dateOrderAssumed ? issue("info", c, tr("{name} has dates like 03/05/2024; month-first was assumed because no value settles it.", { name: c.name })) : null;
 }
 
 const CHECKS = [missingIssue, mixedIssue, constantIssue, outlierIssue, dateOrderIssue];
 
 function columnIssues(c) {
-  if (c.type === "empty") return [issue("warning", c, `${c.name} is empty in every row.`)];
+  if (c.type === "empty") return [issue("warning", c, tr("{name} is empty in every row.", { name: c.name }))];
   return CHECKS.map((check) => check(c)).filter(Boolean);
+}
+
+function duplicateText(collected) {
+  return trn(collected.dupes, "{n} row is an exact duplicate of an earlier row ({share}).", "{n} rows are exact duplicates of an earlier row ({share}).", { n: fmtInt(collected.dupes), share: pct(collected.dupes / Math.max(1, collected.rows), 1) });
 }
 
 function tableIssues(collected, duplicateHeaders) {
   const out = [];
-  if (collected.dupes > 0) {
-    out.push({ severity: "warning", column: null, text: `${plural(collected.dupes, "row")} ${collected.dupes === 1 ? "is an exact duplicate" : "are exact duplicates"} of an earlier row (${pct(collected.dupes / Math.max(1, collected.rows), 1)}).` });
-  }
-  if (collected.ragged > 0) out.push({ severity: "warning", column: null, text: `${plural(collected.ragged, "row")} ${collected.ragged === 1 ? "has" : "have"} a different number of fields than the header.` });
-  if (collected.emptyRows > 0) out.push({ severity: "info", column: null, text: `${plural(collected.emptyRows, "completely empty row")} ${collected.emptyRows === 1 ? "was" : "were"} ignored.` });
-  if (duplicateHeaders > 0) out.push({ severity: "info", column: null, text: `${plural(duplicateHeaders, "duplicate or blank header")} had to be renamed.` });
+  const add = (severity, text) => out.push({ severity, column: null, text });
+  if (collected.dupes > 0) add("warning", duplicateText(collected));
+  if (collected.ragged > 0) add("warning", trn(collected.ragged, "{n} row has a different number of fields than the header.", "{n} rows have a different number of fields than the header.", { n: fmtInt(collected.ragged) }));
+  if (collected.emptyRows > 0) add("info", trn(collected.emptyRows, "{n} completely empty row was ignored.", "{n} completely empty rows were ignored.", { n: fmtInt(collected.emptyRows) }));
+  if (duplicateHeaders > 0) add("info", trn(duplicateHeaders, "{n} duplicate or blank header had to be renamed.", "{n} duplicate or blank headers had to be renamed.", { n: fmtInt(duplicateHeaders) }));
   out.push(...(collected.findings || []));
   return out;
 }

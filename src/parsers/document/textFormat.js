@@ -1,5 +1,6 @@
 // Decides which kind of text a file is (prose, code, JSON, XML, HTML, Markdown, YAML, INI/TOML, log).
 
+import { msg } from "../../i18n/core.js";
 import { detectCodeLanguage, sniffCodeLanguage } from "./code.js";
 import { looksLikeLog } from "./log.js";
 import { extOf } from "./util.js";
@@ -50,6 +51,6 @@ function sniffContent(head, lastModified) {
 
 export const STRUCTURED_FORMATS = new Set(["json", "markdown", "html", "xml", "yaml", "toml", "ini"]);
 export const FORMAT_LABEL = {
-  prose: "Plain text", code: "Source code", json: "JSON", markdown: "Markdown", html: "HTML", xml: "XML",
-  yaml: "YAML", toml: "TOML", ini: "Config file", log: "Log file",
+  prose: msg("Plain text"), code: msg("Source code"), json: "JSON", markdown: "Markdown", html: "HTML", xml: "XML",
+  yaml: "YAML", toml: "TOML", ini: msg("Config file"), log: msg("Log file"),
 };

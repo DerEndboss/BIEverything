@@ -1,6 +1,7 @@
 // Helpers for the "signature chart" contract: Section.focus (the ONE mark that carries a finding)
 // and donut centres that say something. Only ever points at a mark when the data shows a clear leader.
 
+import { tr, getLang } from "../../i18n/core.js";
 import { fmtPct } from "./util.js";
 
 const LEAD = 1.15; // the leader must beat the runner-up by 15%
@@ -52,9 +53,13 @@ export function lengthFocus(bins, hasTail) {
   return index < 0 ? undefined : { index, x: bins[index].x0 };
 }
 
+// Only English and Spanish write a label in lower case inside a caption (German nouns keep their capital).
+const LOWERABLE = { en: /^[A-Z][a-z &]*$/, es: /^\p{Lu}[\p{Ll} &]*$/u };
+
 function lowerLabel(label) {
   const s = String(label);
-  return /^[A-Z][a-z &]*$/.test(s) ? s.toLowerCase() : s;
+  const re = LOWERABLE[getLang()];
+  return re && re.test(s) ? s.toLowerCase() : s;
 }
 
 /** Donut centre caption naming the leading part: "62% letters". Empty string when there is nothing to lead. */
@@ -65,5 +70,5 @@ export function leadCentre(data, fallback = "") {
   const top = parts.reduce((a, d) => (d.value > a.value ? d : a));
   const share = top.value / total;
   const pct = share >= 0.995 && share < 1 ? ">99%" : fmtPct(share, share < 0.1 ? 1 : 0); // never round a part up to "100%"
-  return `${pct} ${lowerLabel(top.label)}`;
+  return tr("{pct} {label}", { pct, label: lowerLabel(top.label) });
 }

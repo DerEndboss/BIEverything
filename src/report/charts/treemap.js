@@ -2,6 +2,7 @@
 import { esc, toNum, fmtValue, fmtPct, clip } from "../format.js";
 import { r1 } from "./scale.js";
 import { tipAttrs } from "./kit.js";
+import { tr } from "../../i18n/core.js";
 
 const H = 56;
 const MAX_TILES = 60;
@@ -65,11 +66,11 @@ function prepareNodes(sec) {
     .sort((a, b) => b.value - a.value);
   if (all.length <= MAX_TILES) return { nodes: all, folded: 0 };
   const tail = all.slice(MAX_TILES - 1);
-  const other = { label: `${tail.length} smaller items`, value: tail.reduce((a, n) => a + n.value, 0), group: "", other: true };
+  const other = { label: tr("{n} smaller items", { n: tail.length }), value: tail.reduce((a, n) => a + n.value, 0), group: "", other: true };
   return { nodes: [...all.slice(0, MAX_TILES - 1), other], folded: tail.length };
 }
 
-const NEUTRAL = /^other$/i;
+const isNeutral = (group) => /^other$/i.test(group) || group === tr("Other");
 
 /** Longest shared leading path (whole segments, ending in "/") that leaves every named tile something to say. */
 export function commonPrefix(labels) {
@@ -83,7 +84,7 @@ export function commonPrefix(labels) {
 
 /** Adds `shown` (the label without the shared path prefix) to every node; returns the prefix that was cut. */
 function shortenLabels(nodes) {
-  const named = nodes.filter((n) => !n.other && !NEUTRAL.test(n.group));
+  const named = nodes.filter((n) => !n.other && !isNeutral(n.group));
   const prefix = commonPrefix(named.map((n) => n.label));
   for (const n of nodes) n.shown = prefix && n.label.startsWith(prefix) ? n.label.slice(prefix.length) : n.label;
   return prefix;
@@ -91,14 +92,14 @@ function shortenLabels(nodes) {
 
 function groupSlots(nodes) {
   const totals = new Map();
-  for (const n of nodes) if (n.group && !NEUTRAL.test(n.group)) totals.set(n.group, (totals.get(n.group) || 0) + n.value);
+  for (const n of nodes) if (n.group && !isNeutral(n.group)) totals.set(n.group, (totals.get(n.group) || 0) + n.value);
   const ranked = [...totals.keys()].sort((a, b) => totals.get(b) - totals.get(a));
   return new Map(ranked.map((g, i) => [g, i]));
 }
 
 /** Slot 8 is the neutral "Other" colour: the folded tail and any group called "Other". */
 function tileSlot(r, ctx) {
-  if (r.other || NEUTRAL.test(r.group)) return 8;
+  if (r.other || isNeutral(r.group)) return 8;
   return ctx.slots.size ? (ctx.slots.get(r.group) ?? 8) : 0;
 }
 
@@ -152,8 +153,8 @@ function tileHtml(r, ctx) {
 
 function treemapNote(prefix, folded) {
   const parts = [];
-  if (prefix) parts.push(`Labels leave out the shared path "${clip(prefix, 60)}"; the table view lists the full names.`);
-  if (folded) parts.push(`The ${folded} smallest items are combined into the grey "${folded} smaller items" block; the table view lists every item.`);
+  if (prefix) parts.push(tr("Labels leave out the shared path \"{path}\"; the table view lists the full names.", { path: clip(prefix, 60) }));
+  if (folded) parts.push(tr("The {n} smallest items are combined into the grey \"{n} smaller items\" block; the table view lists every item.", { n: folded }));
   return parts.length ? parts.join(" ") : undefined;
 }
 
@@ -166,14 +167,14 @@ export function treemapChart(sec) {
   const areas = nodes.map((n) => ({ ...n, area: (n.value / total) * 100 * H }));
   const rects = squarify(areas, { x: 0, y: 0, w: 100, h: H });
   const ctx = { total, unit: sec.unit, slots: groupSlots(nodes), names: new Set(), vals: new Set() };
-  const hasNeutral = nodes.some((n) => NEUTRAL.test(n.group));
+  const hasNeutral = nodes.some((n) => isNeutral(n.group));
   const named = [...ctx.slots.keys()].slice(0, 8).map((g, i) => `<li><i class="key rect" style="--c:var(--s${i + 1})"></i>${esc(g)}</li>`);
-  if (hasNeutral) named.push(`<li><i class="key rect" style="--c:var(--other)"></i>Other</li>`);
+  if (hasNeutral) named.push(`<li><i class="key rect" style="--c:var(--other)"></i>${esc(tr("Other"))}</li>`);
   const items = ctx.slots.size ? named.join("") : "";
   const html = rects.map((r) => tileHtml(r, ctx)).join("");
   return {
-    html: `<div class="tm" style="container:tm/inline-size" role="img" aria-label="${esc(sec.title || "Treemap")}">${labelRules(ctx.names, ctx.vals)}${html}</div>${items ? `<ul class="lg">${items}</ul>` : ""}`,
-    table: { head: ["Item", "Value", "Share", ...(ctx.slots.size ? ["Group"] : [])], rows: nodes.map((n) => [n.label, fmtValue(n.value, sec.unit), fmtPct(n.value / total, 1), ...(ctx.slots.size ? [n.group || "—"] : [])]) },
+    html: `<div class="tm" style="container:tm/inline-size" role="img" aria-label="${esc(sec.title || tr("Treemap"))}">${labelRules(ctx.names, ctx.vals)}${html}</div>${items ? `<ul class="lg">${items}</ul>` : ""}`,
+    table: { head: [tr("Item"), tr("Value"), tr("Share"), ...(ctx.slots.size ? [tr("Group")] : [])], rows: nodes.map((n) => [n.label, fmtValue(n.value, sec.unit), fmtPct(n.value / total, 1), ...(ctx.slots.size ? [n.group || "—"] : [])]) },
     note: treemapNote(prefix, folded),
   };
 }

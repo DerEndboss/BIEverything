@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { msg, tr } from "../i18n/core.js";
 import { filesFromClipboard, filesFromDataTransfer, filesFromDroppedText, hasFiles, hasTextOrLink } from "./intake.js";
 
 export const NOTICES = {
-  busy: "An analysis is running. Press Escape to cancel it, then drop the file again.",
-  link: "Drop a file, not a link. Nothing is fetched from the web.",
-  junk: "Only system files were found there (.DS_Store, Thumbs.db, desktop.ini). Nothing to analyse.",
+  busy: msg("An analysis is running. Press Escape to cancel it, then drop the file again."),
+  link: msg("Drop a file, not a link. Nothing is fetched from the web."),
+  junk: msg("Only system files were found there (.DS_Store, Thumbs.db, desktop.ini). Nothing to analyse."),
 };
 
 // a frame drag that never reaches the shell window (cancelled, left the page) must not leave the veil stuck
@@ -19,9 +20,9 @@ function isEditable(target) {
 function makeDeliver(live) {
   return ({ files, skipped, ignored = 0, link = false }) => {
     const { onFiles, onNotice, enabled } = live.current;
-    if (link) return onNotice(NOTICES.link);
-    if (!files.length) return ignored > 0 ? onNotice(NOTICES.junk) : undefined;
-    if (!enabled) return onNotice(NOTICES.busy);
+    if (link) return onNotice(tr(NOTICES.link));
+    if (!files.length) return ignored > 0 ? onNotice(tr(NOTICES.junk)) : undefined;
+    if (!enabled) return onNotice(tr(NOTICES.busy));
     return onFiles(files, skipped);
   };
 }

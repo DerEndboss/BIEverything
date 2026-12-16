@@ -2,6 +2,7 @@
 // Everything here is real measurement; large inputs are sampled and said so (the hash is always over the whole file).
 import { deflateSync } from "fflate";
 import { detectKind } from "../../core/detect.js";
+import { tr, msg } from "../../i18n/core.js";
 import {
   histogramOf, entropyOfHistogram, chiSquareOfHistogram, distinctValues, classCounts, blockProfile,
   extractStrings, hexDumpRows, byteMapPng, isDenseBlock,
@@ -57,10 +58,10 @@ async function computeHash(plan, onProgress, signal) {
   const { size, source, data, blob } = plan;
   if (size === 0) return { sha256: SHA256_EMPTY, hashNote: null };
   if (!plan.sampled) return { sha256: await sha256Hex(source.bytes || data), hashNote: null };
-  if (size > HASH_LIMIT) return { sha256: null, hashNote: "SHA-256 skipped: the file is larger than 2 GB." };
+  if (size > HASH_LIMIT) return { sha256: null, hashNote: msg("SHA-256 skipped: the file is larger than 2 GB.") };
   if (source.bytes && source.bytes.length === size) return { sha256: await sha256Hex(source.bytes), hashNote: null };
   if (blob && blob.size === size) return { sha256: await hashBlob(blob, onProgress, signal), hashNote: null };
-  return { sha256: null, hashNote: "SHA-256 not computed: only a sample of the file was available." };
+  return { sha256: null, hashNote: msg("SHA-256 not computed: only a sample of the file was available.") };
 }
 
 /** Deflate a spread-out sample: a cheap, honest compressibility estimate. */
@@ -81,21 +82,21 @@ export function compressibility(data) {
   return { sampleSize: sample.length, compressedSize, ratio: fin(ratio, 1), saved: Math.max(0, fin(1 - ratio)) };
 }
 
-/** Plain-English reading of the entropy (bits per byte) and the chi-square statistic. */
+/** Plain reading of the entropy (bits per byte) and the chi-square statistic. `label` and `text` are msg() keys: results are cached per file, so callers run tr() on them. */
 export function describeEntropy(entropy, chi, size) {
-  if (size === 0) return { tier: "empty", label: "Nothing", text: "No bytes, no entropy. There is nothing to be uncertain about." };
-  if (entropy < 0.5) return { tier: "constant", label: "Almost constant", text: "Near zero entropy: the file is almost entirely one repeated value, typically padding or a blank container." };
-  if (entropy < 3.5) return { tier: "sparse", label: "Highly repetitive", text: "Low entropy: strongly repetitive or sparse data, like a table of small numbers, padding or a simple bitmap." };
-  if (entropy < 5.6) return { tier: "text", label: "Text-like", text: "Medium entropy: typical of human-readable text, markup or structured records." };
-  if (entropy < 6.9) return { tier: "mixed", label: "Mixed binary", text: "Medium-high entropy: typical of executable code, mixed binary formats and lightly compressed data." };
-  if (entropy < 7.9) return { tier: "dense", label: "Dense", text: "High entropy: probably compressed data (such as a media codec or archive stream) with some structure left." };
+  if (size === 0) return { tier: "empty", label: msg("Nothing"), text: msg("No bytes, no entropy. There is nothing to be uncertain about.") };
+  if (entropy < 0.5) return { tier: "constant", label: msg("Almost constant"), text: msg("Near zero entropy: the file is almost entirely one repeated value, typically padding or a blank container.") };
+  if (entropy < 3.5) return { tier: "sparse", label: msg("Highly repetitive"), text: msg("Low entropy: strongly repetitive or sparse data, like a table of small numbers, padding or a simple bitmap.") };
+  if (entropy < 5.6) return { tier: "text", label: msg("Text-like"), text: msg("Medium entropy: typical of human-readable text, markup or structured records.") };
+  if (entropy < 6.9) return { tier: "mixed", label: msg("Mixed binary"), text: msg("Medium-high entropy: typical of executable code, mixed binary formats and lightly compressed data.") };
+  if (entropy < 7.9) return { tier: "dense", label: msg("Dense"), text: msg("High entropy: probably compressed data (such as a media codec or archive stream) with some structure left.") };
   const uniform = chi > 190 && chi < 330;
   return {
     tier: "random",
-    label: "Looks random",
+    label: msg("Looks random"),
     text: uniform
-      ? "Very high entropy and an almost perfectly even byte distribution: probably compressed or encrypted, or plain random noise."
-      : "Very high entropy: probably compressed or encrypted data.",
+      ? msg("Very high entropy and an almost perfectly even byte distribution: probably compressed or encrypted, or plain random noise.")
+      : msg("Very high entropy: probably compressed or encrypted data."),
   };
 }
 
@@ -146,12 +147,12 @@ async function measure(source, info, opts) {
   const { onProgress, signal } = opts;
   const plan = await planRead(source, opts);
   const { size, sampled, data } = plan;
-  if (onProgress) onProgress(0.2, "Reading bytes", { bytes: size });
+  if (onProgress) onProgress(0.2, tr("Reading bytes"), { bytes: size });
   throwIfAborted(signal);
   const hist = histogramOf(data);
   const total = data.length;
   const blocks = blockProfile(data, 128);
-  const { sha256, hashNote } = await computeHash(plan, (f) => onProgress && onProgress(0.2 + f * 0.5, "Hashing", { bytes: Math.round(f * size) }), signal);
+  const { sha256, hashNote } = await computeHash(plan, (f) => onProgress && onProgress(0.2 + f * 0.5, tr("Hashing"), { bytes: Math.round(f * size) }), signal);
   const head = data.subarray(0, Math.min(HEAD_BYTES, data.length));
   const detected = opts.detected || detectKind({ name: info.name, size, type: info.mime }, head);
   const entropy = entropyOfHistogram(hist, total);

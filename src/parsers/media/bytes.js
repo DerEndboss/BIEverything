@@ -1,5 +1,6 @@
 // Pure byte statistics: histogram, entropy, blocks, strings, hex dump, Hilbert byte map. No DOM.
-import { fin } from "./util.js";
+import { tr, msg } from "../../i18n/core.js";
+import { fin, listJoin } from "./util.js";
 import { encodeIndexedPng } from "./png.js";
 
 export function histogramOf(bytes, hist = new Float64Array(256)) {
@@ -208,11 +209,11 @@ function hilbertXY(n, d) {
  * the donut colour; the hues are chosen to read on the dark card and on the light paper alike.
  */
 export const BYTE_CLASSES = [
-  { key: "nul", label: "Zero bytes", short: "zeros", centre: "zero bytes", color: "#4a5a82", word: "slate" },
-  { key: "control", label: "Control and whitespace", short: "control and whitespace", centre: "control", color: "#2ea89b", word: "teal" },
-  { key: "text", label: "Printable ASCII", short: "printable text", centre: "printable", color: "#4c8dff", word: "blue" },
-  { key: "high", label: "High bytes 0x7F-0xFE", short: "high bytes", centre: "high bytes", color: "#e8a33d", word: "amber" },
-  { key: "ff", label: "0xFF bytes", short: "0xFF", centre: "0xFF bytes", color: "#c5ccdc", word: "light grey" },
+  { key: "nul", label: msg("Zero bytes"), short: msg("zeros"), centre: msg("zero bytes"), color: "#4a5a82", word: msg("slate") },
+  { key: "control", label: msg("Control and whitespace"), short: msg("control and whitespace"), centre: msg("control"), color: "#2ea89b", word: msg("teal") },
+  { key: "text", label: msg("Printable ASCII"), short: msg("printable text"), centre: msg("printable"), color: "#4c8dff", word: msg("blue") },
+  { key: "high", label: msg("High bytes 0x7F-0xFE"), short: msg("high bytes"), centre: msg("high bytes"), color: "#e8a33d", word: msg("amber") },
+  { key: "ff", label: msg("0xFF bytes"), short: "0xFF", centre: msg("0xFF bytes"), color: "#c5ccdc", word: msg("light grey") },
 ];
 const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const CLASS_BASE = BYTE_CLASSES.map((c) => hexToRgb(c.color));
@@ -220,7 +221,8 @@ export const BYTE_MAP_LEGEND = BYTE_CLASSES.map((c) => ({ label: c.label, color:
 
 /** The map caption, generated from the class table so it can never disagree with the colours. */
 export function byteMapKey() {
-  return `${BYTE_CLASSES.map((c) => `${c.word} = ${c.short}`).join(", ")}; the brighter the shade, the more varied the bytes.`;
+  const key = listJoin(BYTE_CLASSES.map((c) => `${tr(c.word)} = ${tr(c.short)}`));
+  return tr("{key}; the brighter the shade, the more varied the bytes.", { key });
 }
 
 const LEVELS = 8;

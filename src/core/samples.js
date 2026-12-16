@@ -1,4 +1,6 @@
 // Sample files generated in code (no binary assets). Deterministic: the same bytes on every call.
+import { msg } from "../i18n/core.js";
+
 const SAMPLE_DATE = Date.UTC(2026, 0, 15, 9, 0, 0);
 
 /** mulberry32: tiny seeded PRNG, returns floats in [0, 1). */
@@ -167,9 +169,9 @@ export function noiseBytes(size = 65536) {
 }
 
 export const SAMPLES = [
-  { id: "sales", name: "sales.csv", type: "text/csv", hint: "600 shop orders", bytes: () => new TextEncoder().encode(salesCsvText()) },
-  { id: "empty-pdf", name: "empty.pdf", type: "application/pdf", hint: "a PDF with nothing in it", bytes: emptyPdfBytes },
-  { id: "noise", name: "noise.bin", type: "application/octet-stream", hint: "64 KB of noise", bytes: () => noiseBytes() },
+  { id: "sales", name: "sales.csv", type: "text/csv", hint: msg("600 shop orders"), bytes: () => new TextEncoder().encode(salesCsvText()) },
+  { id: "empty-pdf", name: "empty.pdf", type: "application/pdf", hint: msg("a PDF with nothing in it"), bytes: emptyPdfBytes },
+  { id: "noise", name: "noise.bin", type: "application/octet-stream", hint: msg("64 KB of noise"), bytes: () => noiseBytes() },
 ];
 
 export function makeSample(id) {

@@ -1,6 +1,7 @@
 // Structure analysis for JSON, YAML / INI / TOML key files and Markdown.
 
 import { section } from "../../core/profile.js";
+import { tr, msg, getLang } from "../../i18n/core.js";
 import { fmtInt, kpi, truncate } from "./util.js";
 import { newNode, childOf, toProfileTree } from "./treeUtil.js";
 import { barFocus, peakFocus, leadCentre } from "./signature.js";
@@ -77,12 +78,18 @@ function walkJson(root, maxVisit = MAX_VISIT) {
   return { st, tree };
 }
 
-function jsonName(node) {
+/** Display name of a path: the synthetic top-level "root" is translated, the user's own keys never are. */
+export function shownPath(name) {
+  return name === "root" ? tr("root") : name;
+}
+
+function jsonName(node, root) {
+  const name = node === root ? tr("root") : node.name;
   const types = [...node.types].filter((t) => t !== "null");
   const hasNull = node.types.has("null");
   const base = types.join(" | ") || "null";
-  if (node.types.has("array")) return `${node.name}: array, ${fmtInt(node.extra)} items`;
-  return `${node.name}: ${base}${hasNull && types.length ? " | null" : ""}`;
+  if (node.types.has("array")) return tr("{name}: array, {n} items", { name, n: fmtInt(node.extra) });
+  return `${name}: ${base}${hasNull && types.length ? " | null" : ""}`;
 }
 
 const SHAPE_TILES = 59;
@@ -95,8 +102,8 @@ function weightOf(node) {
 }
 
 function shapeGroup(node) {
-  if (node.types.has("array")) return "Array";
-  return node.types.has("object") ? "Object" : "Value";
+  if (node.types.has("array")) return tr("Array");
+  return node.types.has("object") ? tr("Object") : tr("Value");
 }
 
 /** Path of a child under `prefix`: "orders", "orders[]", "orders[].lines". */
@@ -122,9 +129,9 @@ function shapeSection(tree) {
   const kids = [...node.children.entries()].map(([name, c]) => ({ label: truncate(pathOf(prefix, name), 44), value: weightOf(c), group: shapeGroup(c) }));
   kids.sort((a, b) => b.value - a.value);
   if (kids[0].value < kids[kids.length - 1].value * 1.5) return null; // evenly sized tiles say nothing
-  const where = prefix ? ` under ${truncate(prefix, 40)}` : "";
-  return section("treemap", "j-shape", "Where the values live", {
-    span: 12, nodes: kids, unit: "values", subtitle: `Values below each key${where}; the tile area is how many values sit inside.`,
+  const subtitle = prefix ? tr("Values below each key under {path}; the tile area is how many values sit inside.", { path: truncate(prefix, 40) }) : tr("Values below each key; the tile area is how many values sit inside.");
+  return section("treemap", "j-shape", tr("Where the values live"), {
+    span: 12, nodes: kids, unit: tr("values"), subtitle,
   });
 }
 
@@ -140,37 +147,37 @@ function stepInto(node) {
 /** Signature bars for any JSON: how many values sit at each nesting level. */
 function depthSection(st) {
   if (st.depths.length < 3 || st.depths.length > 48) return null; // one bar per level; absurdly deep documents get none
-  const data = Array.from(st.depths, (n, d) => ({ label: d === 0 ? "Level 0 (root)" : `Level ${d}`, value: n || 0 }));
-  return section("bar", "j-depth", "Values by nesting level", {
-    span: 12, orientation: "v", data, valueLabel: "values", ordered: true, focus: barFocus(data),
-    subtitle: "Level 0 is the document itself; each level is one step deeper into objects and arrays.",
+  const data = Array.from(st.depths, (n, d) => ({ label: d === 0 ? tr("Level 0 (root)") : tr("Level {level}", { level: d }), value: n || 0 }));
+  return section("bar", "j-depth", tr("Values by nesting level"), {
+    span: 12, orientation: "v", data, valueLabel: tr("values"), ordered: true, focus: barFocus(data),
+    subtitle: tr("Level 0 is the document itself; each level is one step deeper into objects and arrays."),
   });
 }
 
 function typeCentre(types, nodes) {
   const lead = leadCentre(types);
-  return lead ? `${lead} values` : `${fmtInt(nodes)} values`;
+  return lead ? tr("{lead} values", { lead }) : tr("{n} values", { n: fmtInt(nodes) });
 }
 
 function jsonSections(st, tree) {
   const keyBars = [...st.keys.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([label, value]) => ({ label: truncate(label, 40), value }));
   const types = TYPE_ORDER.filter((t) => st.types[t] > 0).map((t) => ({ label: t, value: st.types[t] }));
   const out = [
-    section("kpis", "j-kpis", "Structure at a glance", {
+    section("kpis", "j-kpis", tr("Structure at a glance"), {
       span: 12,
       items: [
-        kpi("Values", st.nodes), kpi("Max depth", st.maxDepth), kpi("Distinct keys", st.keys.size),
-        kpi("Arrays", st.arrays), kpi("Biggest array", st.biggestArray.len, { hint: st.biggestArray.name || undefined }),
-        kpi("Text in strings", `${fmtInt(st.strChars)} chars`),
+        kpi(tr("Values"), st.nodes), kpi(tr("Max depth"), st.maxDepth), kpi(tr("Distinct keys"), st.keys.size),
+        kpi(tr("Arrays"), st.arrays), kpi(tr("Biggest array"), st.biggestArray.len, { hint: shownPath(st.biggestArray.name) || undefined }),
+        kpi(tr("Text in strings"), tr("{n} chars", { n: fmtInt(st.strChars) })),
       ],
     }),
-    section("tree", "j-tree", "Shape of the document", {
-      span: 8, root: toProfileTree(tree, jsonName),
-      subtitle: "Same-named siblings are merged; numbers count how often a path occurs.",
+    section("tree", "j-tree", tr("Shape of the document"), {
+      span: 8, root: toProfileTree(tree, (node) => jsonName(node, tree)),
+      subtitle: tr("Same-named siblings are merged; numbers count how often a path occurs."),
     }),
-    section("donut", "j-types", "Value types", { span: 4, data: types, centerLabel: typeCentre(types, st.nodes) }),
+    section("donut", "j-types", tr("Value types"), { span: 4, data: types, centerLabel: typeCentre(types, st.nodes) }),
   ];
-  if (keyBars.length) out.push(section("bar", "j-keys", "Most frequent keys", { span: 12, orientation: "h", data: keyBars, valueLabel: "occurrences", focus: barFocus(keyBars) }));
+  if (keyBars.length) out.push(section("bar", "j-keys", tr("Most frequent keys"), { span: 12, orientation: "h", data: keyBars, valueLabel: tr("occurrences"), focus: barFocus(keyBars) }));
   const shape = shapeSection(tree);
   const depth = depthSection(st);
   const lead = shape || depth;
@@ -186,8 +193,8 @@ export function analyzeJson(text, opts = {}) {
   const { st, tree } = walkJson(parsed, opts.maxVisit);
   const top = typeOf(parsed);
   const notes = [];
-  if (st.overflow) notes.push("The structure tree draws the first 3,000 distinct paths; the value, type, depth and key counts cover the whole document.");
-  if (st.truncated) notes.push(`The walk stopped after ${fmtInt(st.nodes)} values; the counts describe that part of the document.`);
+  if (st.overflow) notes.push(tr("The structure tree draws the first 3,000 distinct paths; the value, type, depth and key counts cover the whole document."));
+  if (st.truncated) notes.push(tr("The walk stopped after {n} values; the counts describe that part of the document.", { n: fmtInt(st.nodes) }));
   return { ok: true, top, st, rootLength: Array.isArray(parsed) ? parsed.length : 0, ...jsonSections(st, tree), notes };
 }
 
@@ -254,18 +261,18 @@ function iniTree(lines, toml) {
 export function analyzeKeyFile(text, flavor) {
   const lines = text.split(/\r?\n/);
   const r = flavor === "yaml" ? yamlTree(lines) : iniTree(lines, flavor === "toml");
-  const items = [kpi("Keys", r.keys), kpi("Comment lines", r.comments)];
-  if (flavor === "yaml") items.push(kpi("List items", r.lists), kpi("Documents", r.docs));
-  else items.push(kpi("Sections", r.sections));
-  items.push(kpi("Nesting depth", r.depth));
+  const items = [kpi(tr("Keys"), r.keys), kpi(tr("Comment lines"), r.comments)];
+  if (flavor === "yaml") items.push(kpi(tr("List items"), r.lists), kpi(tr("Documents"), r.docs));
+  else items.push(kpi(tr("Sections"), r.sections));
+  items.push(kpi(tr("Nesting depth"), r.depth));
   const sections = [
-    section("kpis", "k-kpis", "Configuration at a glance", { span: 12, items }),
-    section("tree", "k-tree", "Key hierarchy", {
-      span: 12, root: toProfileTree(r.root, (n) => n.name),
-      subtitle: flavor === "yaml" ? "Inferred from indentation, not from a full YAML parser." : "Sections and keys as written in the file.",
+    section("kpis", "k-kpis", tr("Configuration at a glance"), { span: 12, items }),
+    section("tree", "k-tree", tr("Key hierarchy"), {
+      span: 12, root: toProfileTree(r.root, (n) => (n === r.root ? tr("root") : n.name)),
+      subtitle: flavor === "yaml" ? tr("Inferred from indentation, not from a full YAML parser.") : tr("Sections and keys as written in the file."),
     }),
   ];
-  return { sections, keys: r.keys, notes: r.overflow ? ["The key tree draws the first 2,500 distinct paths; key counts and nesting depth cover the whole file."] : [], depth: r.depth };
+  return { sections, keys: r.keys, notes: r.overflow ? [tr("The key tree draws the first 2,500 distinct paths; key counts and nesting depth cover the whole file.")] : [], depth: r.depth };
 }
 
 // ---------- Markdown ----------
@@ -359,7 +366,7 @@ function lineWords(text) {
 }
 
 function outlineTree(headings) {
-  const root = { name: "Document", value: headings.length, children: [] };
+  const root = { name: tr("Document"), value: headings.length, children: [] };
   const stack = [{ level: 0, node: root }];
   for (const h of headings.slice(0, 400)) {
     while (stack.length > 1 && stack[stack.length - 1].level >= h.level) stack.pop();
@@ -382,7 +389,7 @@ function markdownUnits(st) {
   if (levels.length === 0) return [];
   const top = Math.min(...levels);
   const splitAt = levels.filter((l) => l === top).length >= 3 ? top : Math.min(top + 1, 3);
-  const units = st.intro > 0 ? [{ label: "Before the first heading", words: st.intro }] : [];
+  const units = st.intro > 0 ? [{ label: tr("Before the first heading"), words: st.intro }] : [];
   for (const h of st.headings) {
     if (h.level <= splitAt || units.length === 0) units.push({ label: truncate(h.text, 44), words: 0 });
     units[units.length - 1].words += h.words;
@@ -395,22 +402,23 @@ function unitsSection(st) {
   if (units.length < 3) return null;
   if (units.length > 24) {
     const points = units.map((u, i) => ({ x: i + 1, y: u.words }));
-    return section("line", "m-units", "Words per section", {
-      span: 12, xType: "linear", xLabel: "section", yLabel: "words", area: true, series: [{ name: "words", points }], focus: peakFocus(points, "densest section"),
+    return section("line", "m-units", tr("Words per section"), {
+      span: 12, xType: "linear", xLabel: tr("section"), yLabel: tr("words"), area: true, series: [{ name: tr("words"), points }], focus: peakFocus(points, tr("densest section")),
     });
   }
   const data = units.map((u) => ({ label: u.label, value: u.words }));
-  return section("bar", "m-units", "Words per section", { span: 12, orientation: "v", valueLabel: "words", data, focus: barFocus(data, "densest section", 1) });
+  // additive is explicit: the chart otherwise guesses it from the word "per", which only exists in the English title
+  return section("bar", "m-units", tr("Words per section"), { span: 12, orientation: "v", valueLabel: tr("words"), additive: getLang() === "en" ? undefined : false, data, focus: barFocus(data, tr("densest section"), 1) });
 }
 
 /** Structure tiles that are not zero; a document without any gets no tile row. */
 function mdKpis(st) {
   const items = [
-    ["Headings", st.headings.length], ["Code blocks", st.codeBlocks], ["Links", st.links], ["Images", st.images],
-    ["List items", st.listItems], ["Table rows", st.tableRows],
-  ].filter(([, n]) => n > 0).map(([label, n]) => kpi(label, n));
-  if (st.tasks) items.push(kpi("Tasks done", `${st.doneTasks} / ${st.tasks}`));
-  return items.length ? section("kpis", "m-kpis", "Document structure", { span: 12, items }) : null;
+    [msg("Headings"), st.headings.length], [msg("Code blocks"), st.codeBlocks], [msg("Links"), st.links], [msg("Images"), st.images],
+    [msg("List items"), st.listItems], [msg("Table rows"), st.tableRows],
+  ].filter(([, n]) => n > 0).map(([label, n]) => kpi(tr(label), n));
+  if (st.tasks) items.push(kpi(tr("Tasks done"), `${st.doneTasks} / ${st.tasks}`));
+  return items.length ? section("kpis", "m-kpis", tr("Document structure"), { span: 12, items }) : null;
 }
 
 export function analyzeMarkdown(text) {
@@ -418,8 +426,8 @@ export function analyzeMarkdown(text) {
   const levels = [1, 2, 3, 4, 5, 6].map((l) => ({ label: `H${l}`, value: st.headings.filter((h) => h.level === l).length })).filter((d) => d.value > 0);
   const sections = [mdKpis(st)].filter(Boolean);
   if (st.headings.length) {
-    sections.push(section("tree", "m-outline", "Outline", { span: 8, root: outlineTree(st.headings), subtitle: "Headings in reading order." }));
-    sections.push(section("bar", "m-levels", "Headings by level", { span: 4, orientation: "v", data: levels, valueLabel: "headings" }));
+    sections.push(section("tree", "m-outline", tr("Outline"), { span: 8, root: outlineTree(st.headings), subtitle: tr("Headings in reading order.") }));
+    sections.push(section("bar", "m-levels", tr("Headings by level"), { span: 4, orientation: "v", data: levels, valueLabel: tr("headings") }));
   }
   const units = unitsSection(st);
   if (units) sections.splice(sections.length && sections[0].id === "m-kpis" ? 1 : 0, 0, units);

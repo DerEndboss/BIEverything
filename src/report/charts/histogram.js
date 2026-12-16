@@ -2,6 +2,7 @@
 // Integer columns with unit-width bins are drawn as one bar per value, centred on its tick.
 import { esc, toNum, fmtNum, fmtDec, stepDecimals, fmtAxis, fmtPct, clip } from "../format.js";
 import { r1, extent, niceScale, linear } from "./scale.js";
+import { tr } from "../../i18n/core.js";
 import { svgOpen, barPath, tipAttrs, yAxis, yMargin, textWidth, plotSize, focusSpec, focusState, stateColor, fitLabel, accentText } from "./kit.js";
 
 export function prepareBins(sec) {
@@ -69,7 +70,7 @@ function drawBins(lay, geo, total, ctx) {
       const x = lay.mode === "point" ? xOf((b.x0 + b.x1) / 2) - w / 2 : xOf(b.x0) + 1;
       const state = focusState(ctx.fx, i);
       const fill = stateColor(state, "var(--s1)");
-      const tip = tipAttrs(binLabel(b, lay, ctx.dec, ctx.unit), `${fmtNum(b.count)}`, state ? null : "s1", total ? `${fmtPct(b.count / total, 1)} of values` : undefined);
+      const tip = tipAttrs(binLabel(b, lay, ctx.dec, ctx.unit), `${fmtNum(b.count)}`, state ? null : "s1", total ? tr("{pct} of values", { pct: fmtPct(b.count / total, 1) }) : undefined);
       const bar = `<path class="mk" d="${barPath(x, bottom, yOf(b.count), w, 4)}" style="fill:${fill}" ${tip}${many ? ' tabindex="0"' : ""}/>`;
       return state === "focus" ? bar + focusBarLabel(lay, b, geo, note ? [`${fmtNum(b.count)}${note}`, fmtNum(b.count)] : [fmtNum(b.count)]) : bar;
     })
@@ -150,9 +151,9 @@ function pointTicks(lay, plotW) {
 }
 
 function histTable(lay, sec, total, dec) {
-  const label = lay.mode === "point" ? sec.unit || "Value" : sec.unit ? `Range (${sec.unit})` : "Range";
+  const label = lay.mode === "point" ? sec.unit || tr("Value") : sec.unit ? tr("Range ({unit})", { unit: sec.unit }) : tr("Range");
   const rows = lay.edges.map((b) => [binLabel(b, lay, dec, ""), fmtNum(b.count), total ? fmtPct(b.count / total, 1) : "—"]);
-  return { head: [label, "Count", "Share"], rows };
+  return { head: [label, tr("Count"), tr("Share")], rows };
 }
 
 function histDomain(lay) {
@@ -186,5 +187,5 @@ export function histogramChart(sec, ctx = {}) {
     xTicks(tk.ticks, tk.sc, xOf, bottom) +
     drawMarkers(markers, xOf, dom, { left, right, bottom, dec }) +
     unit;
-  return { html: `${svgOpen(w, h, sec.title || "Histogram")}${body}</svg>`, table: histTable(lay, sec, total, dec) };
+  return { html: `${svgOpen(w, h, sec.title || tr("Histogram"))}${body}</svg>`, table: histTable(lay, sec, total, dec) };
 }

@@ -6,7 +6,8 @@ import { startExact } from "./exact.js";
 import { scanWorkbook } from "./xlsxmeta.js";
 import { fillMerged, fixClockCells, scalePercent, trimTrailing, sheetFindings, TOTAL_LABEL } from "./sheets.js";
 import { classify, SHAPE, cleanNumberText } from "./values.js";
-import { plural } from "./format.js";
+import { tr, trn } from "../../i18n/core.js";
+import { fmtInt } from "./format.js";
 import { createRecordSplitter, opensObjectArray } from "./jsonstream.js";
 
 const CHUNK_BYTES = 4 * 1024 * 1024;
@@ -41,7 +42,7 @@ export function uniqueNames(raw) {
   const names = raw.map((cell, i) => {
     let name = cell === null || cell === undefined ? "" : stripBom(String(cell)).trim();
     if (name === "") {
-      name = `Column ${i + 1}`;
+      name = tr("Column {n}", { n: i + 1 });
       notes.blank++;
     }
     const count = (seen.get(name) || 0) + 1;
@@ -234,14 +235,15 @@ function usefulWidth(headerRow, data) {
 function csvSetup(rows, delimiter, notes) {
   const header = looksLikeHeader(rows[0]);
   const body = header ? rows.slice(1) : rows;
-  const fullRaw = header ? rows[0] : rows[0].map((_, i) => `Column ${i + 1}`);
+  const fullRaw = header ? rows[0] : rows[0].map((_, i) => tr("Column {n}", { n: i + 1 }));
   const width = header ? usefulWidth(fullRaw, body) : fullRaw.length;
-  if (width < fullRaw.length) notes.push(`Ignored ${plural(fullRaw.length - width, "empty trailing column")} (a delimiter at the end of every line).`);
+  const ignored = fullRaw.length - width;
+  if (ignored > 0) notes.push(trn(ignored, "Ignored {n} empty trailing column (a delimiter at the end of every line).", "Ignored {n} empty trailing columns (a delimiter at the end of every line).", { n: fmtInt(ignored) }));
   const raw = fullRaw.slice(0, width);
   const { names, notes: n } = uniqueNames(raw);
-  if (!header) notes.push("No header row detected; columns are named Column 1, Column 2, ...");
-  if (n.blank) notes.push(`${n.blank} column header(s) were empty and got generic names.`);
-  if (n.duplicate) notes.push(`${n.duplicate} duplicate column header(s) were renamed (name (2), name (3), ...).`);
+  if (!header) notes.push(tr("No header row detected; columns are named Column 1, Column 2, ..."));
+  if (n.blank) notes.push(tr("{n} column header(s) were empty and got generic names.", { n: n.blank }));
+  if (n.duplicate) notes.push(tr("{n} duplicate column header(s) were renamed (name (2), name (3), ...).", { n: n.duplicate }));
   return { names, data: body, decimalComma: sniffDecimalComma(body, delimiter), headerFixes: n.blank + n.duplicate };
 }
 
@@ -253,6 +255,11 @@ function isTotalRow(row, decimalComma) {
   if (first < 0 || !TOTAL_LABEL.test(String(row[first]).trim())) return false;
   const numeric = (c) => [SHAPE.INT, SHAPE.DEC].includes(classify(c, decimalComma));
   return row.every((c, i) => i <= first || isBlankCell(c) || numeric(c));
+}
+
+function totalRowsNote(totals) {
+  const label = String(totals[0].find((c) => !isBlankCell(c))).trim();
+  return trn(totals.length, "{n} total row at the bottom (\"{label}\") was left out: it summarises the rows above and would double every total.", "{n} total rows at the bottom (\"{label}\") were left out: they summarise the rows above and would double every total.", { n: fmtInt(totals.length), label });
 }
 
 /** The last rows of a CSV are held back so a footer total row can be recognised and left out before it reaches any statistic. */
@@ -282,14 +289,14 @@ function createCsvFeeder(preferred, notes, maxRowsKept) {
     while (state.tail.length > 1 && isTotalRow(state.tail[state.tail.length - 1], s.decimalComma)) state.totals.push(state.tail.pop());
     for (const r of state.tail) s.collector.push(r);
     state.tail = [];
-    if (state.totals.length) notes.push(`${plural(state.totals.length, "total row")} at the bottom ("${String(state.totals[0].find((c) => !isBlankCell(c))).trim()}") ${state.totals.length === 1 ? "was" : "were"} left out: ${state.totals.length === 1 ? "it summarises" : "they summarise"} the rows above and would double every total.`);
+    if (state.totals.length) notes.push(totalRowsNote(state.totals));
   };
   return { consume, finish, stats, state, rows: () => (state.session ? state.session.collector.rows + state.tail.length : 0) };
 }
 
 function addCsvNotes(notes, decoderInfo, stats) {
-  if (decoderInfo.fallback) notes.push("The file is not valid UTF-8; it was decoded as Windows-1252, so some special characters may look different.");
-  if (stats.badQuotes) notes.push("Some quoted fields were not closed properly; the rows around them may be merged.");
+  if (decoderInfo.fallback) notes.push(tr("The file is not valid UTF-8; it was decoded as Windows-1252, so some special characters may look different."));
+  if (stats.badQuotes) notes.push(tr("Some quoted fields were not closed properly; the rows around them may be merged."));
 }
 
 /** Read a CSV/TSV/semicolon file into a collector. */
@@ -301,7 +308,7 @@ export async function readCsv(file, { signal, onProgress, extHint, maxRowsKept }
   let bytes = 0;
   for await (const text of textChunks(file, { signal, split: splitAtRecordBoundary, decoderInfo, onBytes: (b) => (bytes = b) })) {
     feeder.consume(text);
-    onProgress?.(Math.min(0.9, (bytes / Math.max(1, file.size)) * 0.9), "Reading rows", { rows: feeder.rows(), bytes });
+    onProgress?.(Math.min(0.9, (bytes / Math.max(1, file.size)) * 0.9), tr("Reading rows"), { rows: feeder.rows(), bytes });
   }
   feeder.finish();
   addCsvNotes(notes, decoderInfo, feeder.stats);
@@ -358,6 +365,8 @@ function createObjectSink(maxRowsKept) {
   return { push, collector, st, names };
 }
 
+const droppedKeysNote = (dropped) => tr("Only the first {max} distinct keys are shown; {n} further values were left out.", { max: MAX_COLUMNS, n: dropped });
+
 /** Newline-delimited JSON, streamed. */
 export async function readNdjson(file, { signal, onProgress, maxRowsKept } = {}) {
   const sink = createObjectSink(maxRowsKept);
@@ -379,12 +388,14 @@ export async function readNdjson(file, { signal, onProgress, maxRowsKept } = {})
         bad++;
       }
     }
-    onProgress?.(Math.min(0.9, (bytes / Math.max(1, file.size)) * 0.9), "Reading records", { rows: sink.collector.rows, bytes });
+    onProgress?.(Math.min(0.9, (bytes / Math.max(1, file.size)) * 0.9), tr("Reading records"), { rows: sink.collector.rows, bytes });
   }
-  if (bad) notes.push(`${bad} line(s) were not valid JSON and were skipped.`);
-  if (sink.st.dropped) notes.push(`Only the first ${MAX_COLUMNS} distinct keys are shown; ${sink.st.dropped} further values were left out.`);
+  if (bad) notes.push(tr("{n} line(s) were not valid JSON and were skipped.", { n: bad }));
+  if (sink.st.dropped) notes.push(droppedKeysNote(sink.st.dropped));
   return { collected: sink.collector.finish(), notes, meta: { encoding: decoderInfo.label } };
 }
+
+const KEYED_PATH = "(keyed objects)";
 
 /** Find the list of records inside a parsed JSON value. */
 export function findRecords(value) {
@@ -397,7 +408,7 @@ export function findRecords(value) {
     return { records: arrays[0][1], path: arrays[0][0] };
   }
   const keyed = entries.length > 1 && entries.every(([, v]) => v !== null && typeof v === "object" && !Array.isArray(v));
-  if (keyed) return { records: entries.map(([key, v]) => ({ key, ...v })), path: "(keyed objects)" };
+  if (keyed) return { records: entries.map(([key, v]) => ({ key, ...v })), path: KEYED_PATH };
   return null;
 }
 
@@ -410,10 +421,10 @@ function pushRecords(sink, records) {
 
 function pushArrayRows(records, notes) {
   const header = looksLikeHeader(records[0]);
-  const { names } = uniqueNames(header ? records[0] : records[0].map((_, i) => `Column ${i + 1}`));
+  const { names } = uniqueNames(header ? records[0] : records[0].map((_, i) => tr("Column {n}", { n: i + 1 })));
   const collector = createCollector({ names });
   for (const r of header ? records.slice(1) : records) collector.push(r.map((c) => (c !== null && typeof c === "object" ? JSON.stringify(c) : c)));
-  if (!header) notes.push("No header row detected; columns are named Column 1, Column 2, ...");
+  if (!header) notes.push(tr("No header row detected; columns are named Column 1, Column 2, ..."));
   return collector.finish();
 }
 
@@ -436,11 +447,11 @@ async function readJsonStream(file, { signal, onProgress, maxRowsKept }) {
         bad++;
       }
     }
-    onProgress?.(Math.min(0.9, (bytes / Math.max(1, file.size)) * 0.9), "Reading records", { rows: sink.collector.rows, bytes });
+    onProgress?.(Math.min(0.9, (bytes / Math.max(1, file.size)) * 0.9), tr("Reading records"), { rows: sink.collector.rows, bytes });
   }
-  if (splitter.unfinished) notes.push("The JSON ends in the middle of a record (the file looks cut off); that last record was left out.");
-  if (bad) notes.push(`${bad} record(s) were not valid JSON and were skipped.`);
-  if (sink.st.dropped) notes.push(`Only the first ${MAX_COLUMNS} distinct keys are shown; ${sink.st.dropped} further values were left out.`);
+  if (splitter.unfinished) notes.push(tr("The JSON ends in the middle of a record (the file looks cut off); that last record was left out."));
+  if (bad) notes.push(tr("{n} record(s) were not valid JSON and were skipped.", { n: bad }));
+  if (sink.st.dropped) notes.push(droppedKeysNote(sink.st.dropped));
   return { collected: sink.collector.finish(), notes, meta: { path: "", encoding: decoderInfo.label } };
 }
 
@@ -450,24 +461,26 @@ async function streamable(file) {
   return opensObjectArray(head);
 }
 
+const fieldNote = (path) => tr("The records were read from the \"{path}\" field.", { path: path === KEYED_PATH ? tr("(keyed objects)") : path });
+
 /** JSON document that contains (or is) an array of records. */
 export async function readJson(file, { signal, onProgress, maxRowsKept } = {}) {
   const notes = [];
   if (await streamable(file)) return readJsonStream(file, { signal, onProgress, maxRowsKept });
-  if (file.size > MAX_JSON_BYTES) return { collected: null, notes, unsupported: "This JSON file is too large to parse in the browser (over 300 MB) unless it is one plain array of objects. Newline-delimited JSON (.ndjson) is streamed and works at any size." };
+  if (file.size > MAX_JSON_BYTES) return { collected: null, notes, unsupported: tr("This JSON file is too large to parse in the browser (over 300 MB) unless it is one plain array of objects. Newline-delimited JSON (.ndjson) is streamed and works at any size.") };
   checkAbort(signal);
   let value;
   try {
     value = JSON.parse(stripBom(await file.text()));
   } catch (e) {
-    return { collected: null, notes, unsupported: `This file is not valid JSON (${e.message}).` };
+    return { collected: null, notes, unsupported: tr("This file is not valid JSON ({message}).", { message: e.message }) };
   }
   const found = findRecords(value);
-  if (!found || found.records.length === 0) return { collected: null, notes, unsupported: "This JSON does not contain a list of records, so it cannot be shown as a table." };
-  if (found.path) notes.push(`The records were read from the "${found.path}" field.`);
+  if (!found || found.records.length === 0) return { collected: null, notes, unsupported: tr("This JSON does not contain a list of records, so it cannot be shown as a table.") };
+  if (found.path) notes.push(fieldNote(found.path));
   const sink = createObjectSink(maxRowsKept);
   if (!pushRecords(sink, found.records)) return { collected: pushArrayRows(found.records, notes), notes, meta: { path: found.path } };
-  if (sink.st.dropped) notes.push(`Only the first ${MAX_COLUMNS} distinct keys are shown; ${sink.st.dropped} further values were left out.`);
+  if (sink.st.dropped) notes.push(droppedKeysNote(sink.st.dropped));
   return { collected: sink.collector.finish(), notes, meta: { path: found.path } };
 }
 
@@ -518,12 +531,12 @@ export async function isLegacyOle(file) {
 /** Read every sheet of an .xlsx workbook: [{name, rows, extra}] (cells: string | number | boolean | Date | null). */
 export async function readWorkbook(file, { signal, onProgress } = {}) {
   checkAbort(signal);
-  onProgress?.(0.05, "Opening workbook", { bytes: file.size });
+  onProgress?.(0.05, tr("Opening workbook"), { bytes: file.size });
   const mod = await import("read-excel-file/universal-single-thread");
   const buffer = await file.arrayBuffer();
   const extras = scanWorkbook(new Uint8Array(buffer));
   const sheets = await mod.default(buffer);
   checkAbort(signal);
-  onProgress?.(0.5, "Workbook read", { sheets: sheets.length, bytes: file.size });
+  onProgress?.(0.5, tr("Workbook read"), { sheets: sheets.length, bytes: file.size });
   return sheets.map((s) => ({ name: s.sheet, rows: s.data, extra: extras.get(s.sheet) || null }));
 }

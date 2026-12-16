@@ -1,5 +1,7 @@
 // Heuristic table detection from positioned text: aligned columns, at least a few numeric cells.
 
+import { tr } from "../../i18n/core.js";
+
 const NUM = /^[(+-]?[$\u20ac£¥]?\s?\d[\d.,'’ ]*\s?[%$\u20ac£¥]?\)?$/;
 const PLAIN_NUM = /^[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
 const Y_TOL = 2.5;
@@ -132,9 +134,9 @@ export function mergeTableFragments(tables) {
 /** Converts a detected table into profile table columns/rows. */
 export function tableForProfile(t, maxRows = 60) {
   const body = t.header ? t.rows.slice(1) : t.rows;
-  const headers = t.header ? t.rows[0] : Array.from({ length: t.cols }, (_, i) => `Column ${i + 1}`);
+  const headers = t.header ? t.rows[0] : Array.from({ length: t.cols }, (_, i) => tr("Column {n}", { n: i + 1 }));
   const numericCol = headers.map((_, c) => body.length > 0 && body.every((r) => (r[c] ?? "") === "" || PLAIN_NUM.test(r[c].replace(/\s/g, ""))));
-  const columns = headers.map((h, i) => ({ key: `c${i}`, label: h || `Column ${i + 1}`, type: numericCol[i] ? "number" : "string", align: numericCol[i] ? "right" : undefined }));
+  const columns = headers.map((h, i) => ({ key: `c${i}`, label: h || tr("Column {n}", { n: i + 1 }), type: numericCol[i] ? "number" : "string", align: numericCol[i] ? "right" : undefined }));
   const rows = body.slice(0, maxRows).map((r) => {
     const o = {};
     r.forEach((v, i) => { o[`c${i}`] = numericCol[i] ? (v === "" ? null : Number(v.replace(/[\s,]/g, ""))) : v; });

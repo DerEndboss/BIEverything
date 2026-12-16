@@ -1,5 +1,6 @@
 // Audio measurements on decoded PCM (Float32Array per channel). Pure functions, no Web Audio needed.
-import { fin, round, clamp, percentSplit1 } from "./util.js";
+import { fin, round, dec, clamp, percentSplit1 } from "./util.js";
+import { tr, msg } from "../../i18n/core.js";
 import { averagedSpectrum, powerSpectrum, spectralPeaks, noteOf, logEdges, bandEnergy } from "./fft.js";
 
 export const toDb = (x) => (x > 1e-10 ? 20 * Math.log10(x) : -200);
@@ -186,18 +187,32 @@ export function edgeSilence(mono, sampleRate, thresholdDb = -50, windowSec = 0.0
   return { lead: (lead * win) / sampleRate, trail: (trail * win) / sampleRate, all: false };
 }
 
-const BALANCE_BANDS = [["Sub-bass (below 60 Hz)", 20, 60], ["Bass (60-250 Hz)", 60, 250], ["Low mids (250-500 Hz)", 250, 500], ["Mids (0.5-2 kHz)", 500, 2000], ["Upper mids (2-4 kHz)", 2000, 4000], ["Highs (4-20 kHz)", 4000, 20000]];
+// [label, caption for the centre of the donut, from Hz, to Hz]
+const BALANCE_BANDS = [
+  [msg("Sub-bass (below 60 Hz)"), msg("below 60 Hz"), 20, 60],
+  [msg("Bass (60-250 Hz)"), msg("in 60-250 Hz"), 60, 250],
+  [msg("Low mids (250-500 Hz)"), msg("in 250-500 Hz"), 250, 500],
+  [msg("Mids (0.5-2 kHz)"), msg("in 0.5-2 kHz"), 500, 2000],
+  [msg("Upper mids (2-4 kHz)"), msg("in 2-4 kHz"), 2000, 4000],
+  [msg("Highs (4-20 kHz)"), msg("in 4-20 kHz"), 4000, 20000],
+];
+
+/** Caption for the band that carries this (displayed) label. */
+export function bandCaption(d) {
+  const band = BALANCE_BANDS.find(([label]) => tr(label) === d.label);
+  return band ? tr(band[1]) : d.label;
+}
 
 /** Energy share per broad tonal band in % of the total (one decimal, adding up to exactly 100 unless the file is silent). */
 export function tonalBalance(power, sampleRate, size) {
   const nyq = sampleRate / 2;
-  const energies = BALANCE_BANDS.map(([, lo, hi]) => bandEnergy(power, sampleRate, size, [Math.min(lo, nyq), Math.min(hi, nyq)])[0]);
+  const energies = BALANCE_BANDS.map(([, , lo, hi]) => bandEnergy(power, sampleRate, size, [Math.min(lo, nyq), Math.min(hi, nyq)])[0]);
   const shares = percentSplit1(energies);
-  return BALANCE_BANDS.map(([label], i) => ({ label, value: shares[i] }));
+  return BALANCE_BANDS.map(([label], i) => ({ label: tr(label), value: shares[i] }));
 }
 
 function bandLabel(hz) {
-  return hz >= 1000 ? `${round(hz / 1000, hz >= 10000 ? 0 : 1)} kHz` : `${Math.round(hz)} Hz`;
+  return hz >= 1000 ? `${dec(hz / 1000, hz >= 10000 ? 0 : 1)} kHz` : `${Math.round(hz)} Hz`;
 }
 
 /** Log-spaced spectrum bars: [{label, value}] in dB above a floor 60 dB below the loudest band. */

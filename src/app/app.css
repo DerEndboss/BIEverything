@@ -1067,3 +1067,55 @@ input {
     min-height: 44px;
   }
 }
+
+/* Language picker */
+.bar-tools { display: flex; align-items: center; gap: 6px; }
+.lang-select {
+  position: relative; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 44px; min-width: 44px; justify-content: center; padding: 0 8px;
+  border-radius: 6px; color: var(--dim); cursor: pointer;
+  font: 600 12px/1 var(--mono); letter-spacing: 0.08em;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+.lang-select:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.lang-select:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lang-select select {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+  font-size: 16px; color: var(--text); background: var(--ink);
+}
+.lang-select option { color: var(--text); background: var(--ink); }
+
+/* Scripts the bundled Latin fonts do not cover: system faces, no tracking (it tears CJK apart and splits Devanagari conjuncts). */
+html[lang="zh-CN"] {
+  --display: "Bricolage Grotesque Variable", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --body: "Hanken Grotesk Variable", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono Variable", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", monospace;
+}
+html[lang="hi"] {
+  --display: "Bricolage Grotesque Variable", "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+  --body: "Hanken Grotesk Variable", "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+  --mono: "JetBrains Mono Variable", "Noto Sans Devanagari", "Nirmala UI", monospace;
+}
+/* Hindi labels in sans; file names, figures and error details stay mono. */
+html[lang="hi"] :is(.quiet, .zone-label, .hint, .samples-label, .landing-foot, .plate-tick, .theatre-kicker, .counter dt, .readout-of, .sample-key, .stage, .toast, .lang-select) { font-family: var(--body); }
+html[lang="zh-CN"] body, html[lang="zh-CN"] body *,
+html[lang="hi"] body, html[lang="hi"] body * { letter-spacing: normal !important; }
+html[lang="zh-CN"] .hero { line-height: 1.12; }
+html[lang="hi"] .hero { line-height: 1.28; }
+
+/* Phones: with the language picker the report bar needs two rows (file name, then the actions) down to 320px. */
+@media (max-width: 519px) {
+  .topbar { flex-wrap: wrap; row-gap: 0; padding-block: 4px; }
+  .topbar-file { flex: 1 1 0; }
+  .topbar-actions { flex: 1 1 100%; justify-content: flex-end; gap: 6px; min-width: 0; }
+  .topbar .icon-button { width: 44px; }
+  .topbar .compact { min-width: 44px; padding: 0 10px; }
+}
+@media (max-width: 359px) {
+  .landing-bar .wordmark { gap: 7px; min-width: 0; }
+  .landing-bar .wordmark-text { font-size: 0.92rem; }
+  .bar-tools { gap: 0; }
+  .lang-select { padding: 0 4px; gap: 4px; }
+  .topbar-actions { gap: 3px; }
+  .topbar .compact { padding: 0 7px; font-size: 0.84rem; }
+}

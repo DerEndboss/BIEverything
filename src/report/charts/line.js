@@ -1,6 +1,7 @@
 // Line / area chart: time, linear or category x axis, multi-series, direct end labels, hover data.
 import { esc, isNum, toNum, fmtNum, fmtSig, fmtAxis, fmtTimeFull, clip } from "../format.js";
 import { r1, clamp, extent, niceScale, linear, timeTicks, lttb } from "./scale.js";
+import { tr } from "../../i18n/core.js";
 import { labelColors, svgOpen, legend, yAxis, yMargin, textWidth, plotSize, attrs, focusSpec, fitLabel, accentText, FOCUS_FILL } from "./kit.js";
 
 const MAX_SERIES = 8;
@@ -22,7 +23,7 @@ function cleanPoints(points, xType) {
 /** Normalises the section: numeric x for every series (category -> index) plus label list. */
 export function prepareLine(sec) {
   const xType = ["time", "linear", "category"].includes(sec.xType) ? sec.xType : "linear";
-  const raw = (Array.isArray(sec.series) ? sec.series : []).map((s) => ({ name: String((s && s.name) ?? "Series"), points: cleanPoints(s && s.points, xType) }));
+  const raw = (Array.isArray(sec.series) ? sec.series : []).map((s) => ({ name: String((s && s.name) ?? tr("Series")), points: cleanPoints(s && s.points, xType) }));
   const kept = raw.filter((s) => s.points.length > 0);
   const labels = [];
   if (xType === "category") {
@@ -157,7 +158,7 @@ function lineTable(prep, sec) {
   (Array.isArray(sec.series) ? sec.series : []).slice(0, MAX_SERIES).forEach((s) => {
     const pts = cleanPoints(s && s.points, prep.xType);
     if (!pts.length) return;
-    names.push(String((s && s.name) ?? "Series"));
+    names.push(String((s && s.name) ?? tr("Series")));
     const col = names.length - 1;
     for (const p of pts) {
       if (!all.has(p.x)) all.set(p.x, []);
@@ -278,8 +279,9 @@ export function lineChart(sec, ctx = {}) {
     `<line class="xh" x1="0" x2="0" y1="${r1(top)}" y2="${r1(bottom)}"/>` +
     dec.series.map((_, i) => `<circle class="xd" r="4.5" style="fill:${cols[i].css}"/>`).join("") +
     `<rect class="hit" x="${r1(left)}" y="${r1(top)}" width="${r1(w - left - right)}" height="${r1(bottom - top)}"/>`;
-  const label = `${area ? "Area" : "Line"} chart, ${prep.series.map((s) => s.name).join(", ")}`;
+  const names = prep.series.map((s) => s.name).join(", ");
+  const label = area ? tr("Area chart, {names}", { names }) : tr("Line chart, {names}", { names });
   const svg = svgOpen(w, h, label, "ch ch-line").replace("<svg ", `<svg${attrs({ "data-line": JSON.stringify(hov) })} `) + body + "</svg>";
-  const note = dec.cut > 0 ? `Plot downsampled to real, shape-preserving points; the table view lists every point.` : prep.dropped ? `${prep.dropped} more series not drawn.` : undefined;
+  const note = dec.cut > 0 ? tr("Plot downsampled to real, shape-preserving points; the table view lists every point.") : prep.dropped ? tr("{n} more series not drawn.", { n: prep.dropped }) : undefined;
   return { html: svg + legend(legendItems(prep.series, cols), "line"), table: lineTable(prep, sec), note };
 }

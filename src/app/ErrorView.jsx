@@ -1,4 +1,5 @@
 import Wordmark from "./Wordmark.jsx";
+import { tr } from "../i18n/core.js";
 
 export default function ErrorView({ failure, files, onRetry, onNew }) {
   const names = files.map((f) => f.name).join(", ");
@@ -21,10 +22,10 @@ export default function ErrorView({ failure, files, onRetry, onNew }) {
           {failure.detail ? <p className="problem-detail">{failure.detail}</p> : null}
           <div className="zone-actions">
             <button type="button" className="primary" onClick={onRetry} autoFocus>
-              Try again
+              {tr("Try again")}
             </button>
             <button type="button" className="quiet" onClick={onNew}>
-              Choose another file
+              {tr("Choose another file")}
             </button>
           </div>
         </section>

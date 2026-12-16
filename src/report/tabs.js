@@ -1,6 +1,7 @@
 // Tab bar. Few tabs: one flat, scrollable row. A multi-file report (tabs carry `group`, more than GROUP_MIN tabs):
 // a file switcher on top (buttons, or a select above MAX_BUTTON_GROUPS) and only the active file's tabs underneath.
 import { esc, clip } from "./format.js";
+import { tr } from "../i18n/core.js";
 
 export const GROUP_MIN = 8;
 export const MAX_BUTTON_GROUPS = 6;
@@ -39,19 +40,19 @@ function tabButton(tab, ti, slug, label) {
 
 function flatBar(tabs, slugs) {
   const nums = tabs.map((_, i) => String(i + 1).padStart(2, "0"));
-  return `<nav class="tabs" aria-label="Report sections"><div class="wrap"><div class="tl" role="tablist">${tabs.map((t, i) => tabButton(t, i, slugs[i], nums[i])).join("")}</div></div></nav>`;
+  return `<nav class="tabs" aria-label="${esc(tr("Report sections"))}"><div class="wrap"><div class="tl" role="tablist">${tabs.map((t, i) => tabButton(t, i, slugs[i], nums[i])).join("")}</div></div></nav>`;
 }
 
 function groupSwitcher(g) {
   const { groups } = g;
   if (groups.length <= MAX_BUTTON_GROUPS) {
     const btns = groups.map((x, i) => `<button type="button" class="gp" data-g="${i}" aria-pressed="${i === 0}">${esc(clip(x.name, NAME_MAX))}</button>`).join("");
-    return `<div class="grp" role="group" aria-label="Files">${btns}</div>`;
+    return `<div class="grp" role="group" aria-label="${esc(tr("Files"))}">${btns}</div>`;
   }
   const opts = groups.map((x, i) => `<option value="${i}"${i === 0 ? " selected" : ""}>${esc(clip(x.name, 60))}</option>`).join("");
   return (
-    `<div class="grp sel" role="group" aria-label="Files"><label class="gsel"><span class="gl">File</span><select class="gp-sel" aria-label="Choose a file">${opts}</select></label>` +
-    `<span class="gc">1 of ${groups.length}</span><button type="button" class="gstep" data-d="-1" aria-label="Previous file">‹</button><button type="button" class="gstep" data-d="1" aria-label="Next file">›</button></div>`
+    `<div class="grp sel" role="group" aria-label="${esc(tr("Files"))}"><label class="gsel"><span class="gl">${esc(tr("File"))}</span><select class="gp-sel" aria-label="${esc(tr("Choose a file"))}">${opts}</select></label>` +
+    `<span class="gc">${esc(tr("{i} of {n}", { i: 1, n: groups.length }))}</span><button type="button" class="gstep" data-d="-1" aria-label="${esc(tr("Previous file"))}">‹</button><button type="button" class="gstep" data-d="1" aria-label="${esc(tr("Next file"))}">›</button></div>`
   );
 }
 
@@ -62,7 +63,7 @@ function groupedBar(tabs, slugs) {
     .map((t, i) => tabButton(t, i, slugs[i], String(within[i]).padStart(2, "0")).replace('class="tab"', `class="tab" data-g="${g.of[i]}"${g.of[i] === 0 ? "" : " hidden"}`))
     .join("");
   const solo = g.groups[0].count < 2 ? " solo" : "";
-  return `<nav class="tabs grouped" aria-label="Report sections"><div class="wrap">${groupSwitcher(g)}<div class="tl${solo}" role="tablist">${btns}</div></div></nav>`;
+  return `<nav class="tabs grouped" aria-label="${esc(tr("Report sections"))}"><div class="wrap">${groupSwitcher(g)}<div class="tl${solo}" role="tablist">${btns}</div></div></nav>`;
 }
 
 /** @returns {{nav:string, hiddenSingle:string}} */

@@ -1,6 +1,7 @@
 // Relationships between numeric columns: Pearson and Spearman over all pairs, significance with a multiple-
 // comparison correction, and detection of columns that are simply arithmetic of two others (revenue = units x price).
 import { pearson, sig } from "./stats.js";
+import { dec } from "./format.js";
 
 const PAIR_ROWS = 30000;
 const DERIVED_ROWS = 2000;
@@ -193,7 +194,7 @@ export function linkStrength(pair, tested) {
 
 /** r with two decimals and never "-0.00". */
 export function fmtR(r) {
-  return Math.abs(r) < 0.005 ? "0.00" : r.toFixed(2);
+  return dec(Math.abs(r) < 0.005 ? "0.00" : r.toFixed(2));
 }
 
 /** Slope of y on x in a unit a reader can hold: "each extra 10 units goes with about +350 revenue". */

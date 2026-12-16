@@ -1,6 +1,7 @@
 // Spreadsheet-specific clean-up before rows reach the collector: merged cells, times of day, percent formats,
 // total and footnote rows. Everything it changes or drops is reported, never silent.
-import { plural } from "./format.js";
+import { tr, trn } from "../../i18n/core.js";
+import { fmtInt } from "./format.js";
 
 export const TOTAL_LABEL = /^(grand\s+)?(total|totals|sum|subtotal|gesamt|gesamtsumme|summe|insgesamt|totaal|total general)\b/i;
 const FOOTNOTE_START = /^([*\u2020\u2021\u00b9\u00b2\u00b3([]|(note|notes|source|sources|quelle|anmerkung|hinweis|fussnote)\b)/i;
@@ -119,12 +120,19 @@ const COLUMN_LETTERS = (i) => {
   return s;
 };
 
+const columnName = (names, col) => names[col] || tr("column {letter}", { letter: COLUMN_LETTERS(col) });
+
+function errorText(name, count, codes) {
+  const vars = { name, n: fmtInt(count), codes };
+  if (codes) return trn(count, "{name} holds {n} Excel error cell ({codes}); they are counted as missing.", "{name} holds {n} Excel error cells ({codes}); they are counted as missing.", vars);
+  return trn(count, "{name} holds {n} Excel error cell; they are counted as missing.", "{name} holds {n} Excel error cells; they are counted as missing.", vars);
+}
+
 function errorFindings(extra, names) {
   const out = [];
   for (const [col, count] of extra.errors.byCol) {
     const codes = [...extra.errors.codes.keys()].slice(0, 3).join(", ");
-    const name = names[col] || `column ${COLUMN_LETTERS(col)}`;
-    out.push({ severity: "warning", column: names[col] || null, text: `${name} holds ${plural(count, "Excel error cell")}${codes ? ` (${codes})` : ""}; they are counted as missing.` });
+    out.push({ severity: "warning", column: names[col] || null, text: errorText(columnName(names, col), count, codes) });
   }
   return out;
 }
@@ -132,19 +140,25 @@ function errorFindings(extra, names) {
 function uncachedFindings(extra, names) {
   const out = [];
   for (const [col, count] of extra.uncached.byCol) {
-    const name = names[col] || `column ${COLUMN_LETTERS(col)}`;
-    out.push({ severity: "warning", column: names[col] || null, text: `${name} has ${plural(count, "formula")} without a stored result (the workbook was written by a tool that never calculated it), so those cells read as empty.` });
+    const vars = { name: columnName(names, col), n: fmtInt(count) };
+    out.push({ severity: "warning", column: names[col] || null, text: trn(count, "{name} has {n} formula without a stored result (the workbook was written by a tool that never calculated it), so those cells read as empty.", "{name} has {n} formulas without a stored result (the workbook was written by a tool that never calculated it), so those cells read as empty.", vars) });
   }
+  return out;
+}
+
+function prepFindings(prep) {
+  const out = [];
+  const add = (text) => out.push({ severity: "info", column: null, text });
+  const { totals, footnotes } = prep.removed;
+  if (prep.mergedFilled) add(trn(prep.mergedFilled, "{n} merged cell range had values only in the top-left cell; they were repeated down the range.", "{n} merged cell ranges had values only in the top-left cell; they were repeated down the range.", { n: fmtInt(prep.mergedFilled) }));
+  if (totals) add(trn(totals, "{n} total row at the bottom was left out so totals are not counted twice.", "{n} total rows at the bottom were left out so totals are not counted twice.", { n: fmtInt(totals) }));
+  if (footnotes) add(trn(footnotes, "{n} footnote row below the table was left out.", "{n} footnote rows below the table were left out.", { n: fmtInt(footnotes) }));
+  if (prep.clockCells) add(trn(prep.clockCells, "{n} time-of-day or duration cell is shown as h:mm:ss and analysed as seconds, not as a date.", "{n} time-of-day or duration cells are shown as h:mm:ss and analysed as seconds, not as a date.", { n: fmtInt(prep.clockCells) }));
   return out;
 }
 
 /** Quality findings only a sheet can explain: error cells, uncalculated formulas, merged cells that were filled, dropped summary rows. */
 export function sheetFindings(extra, names, prep) {
-  const out = [];
-  if (extra) out.push(...errorFindings(extra, names), ...uncachedFindings(extra, names));
-  if (prep.mergedFilled) out.push({ severity: "info", column: null, text: `${plural(prep.mergedFilled, "merged cell range")} had values only in the top-left cell; they were repeated down the range.` });
-  if (prep.removed.totals) out.push({ severity: "info", column: null, text: `${plural(prep.removed.totals, "total row")} at the bottom ${prep.removed.totals === 1 ? "was" : "were"} left out so totals are not counted twice.` });
-  if (prep.removed.footnotes) out.push({ severity: "info", column: null, text: `${plural(prep.removed.footnotes, "footnote row")} below the table ${prep.removed.footnotes === 1 ? "was" : "were"} left out.` });
-  if (prep.clockCells) out.push({ severity: "info", column: null, text: `${plural(prep.clockCells, "time-of-day or duration cell")} ${prep.clockCells === 1 ? "is" : "are"} shown as h:mm:ss and analysed as seconds, not as a date.` });
-  return out;
+  const out = extra ? [...errorFindings(extra, names), ...uncachedFindings(extra, names)] : [];
+  return [...out, ...prepFindings(prep)];
 }

@@ -1,5 +1,6 @@
 // Streaming accumulators: one pass over the rows, exact counters, capped distinct maps,
 // a deterministic reservoir sample of rows and a hash set for duplicate rows.
+import { tr } from "../../i18n/core.js";
 import { SHAPE, classify, reg } from "./values.js";
 
 const KEY_LIMIT = 200;
@@ -315,7 +316,7 @@ export function createCollector({ names, decimalComma = false, headRows = 2000, 
   function grow(width) {
     while (accs.length < width) {
       const k = accs.length;
-      if (names[k] === undefined) names[k] = `Column ${k + 1}`;
+      if (names[k] === undefined) names[k] = tr("Column {n}", { n: k + 1 });
       const acc = new ColumnAcc(names[k], opts);
       if (forcedUnits[k]) acc.forcedUnit = forcedUnits[k];
       acc.missing = st.rows;
@@ -378,7 +379,7 @@ export function createCollector({ names, decimalComma = false, headRows = 2000, 
 
   function finish() {
     grow(names.length);
-    for (let k = 0; k < accs.length; k++) if (names[k] === undefined) names[k] = `Column ${k + 1}`;
+    for (let k = 0; k < accs.length; k++) if (names[k] === undefined) names[k] = tr("Column {n}", { n: k + 1 });
     return { ...st, names, accs, head, sample, cap, sampleExact: st.rows <= cap, decimalComma, exact: tracker ? tracker.result() : null };
   }
 

@@ -1,5 +1,6 @@
 // Audio container headers: MP3 (ID3, Xing), FLAC, Ogg Vorbis/Opus, M4A, WAV. Used for tags and as the no-decoder fallback.
 import { u16, u32, u64, asciiAt, readSlice } from "./util.js";
+import { tr } from "../../i18n/core.js";
 import { mpegFrameLength } from "../../core/detect.js";
 import { wavHeader } from "./wav.js";
 import { readMp4 } from "./mp4.js";
@@ -174,7 +175,7 @@ async function m4aHeader(file) {
   const mp4 = await readMp4(file);
   if (!mp4) return null;
   const a = mp4.tracks.find((t) => t.type === "audio");
-  return { codec: a ? a.codec || "AAC" : "unknown", sampleRate: a ? a.sampleRate : 0, channels: a ? a.channels : 0, bitrate: a ? a.bitrate : 0, durationSec: mp4.durationSec, durationExact: !mp4.truncated, tags: mp4.tags };
+  return { codec: a ? a.codec || "AAC" : tr("unknown"), sampleRate: a ? a.sampleRate : 0, channels: a ? a.channels : 0, bitrate: a ? a.bitrate : 0, durationSec: mp4.durationSec, durationExact: !mp4.truncated, tags: mp4.tags };
 }
 
 function ebmlAudioFacts(bytes) {

@@ -3,6 +3,7 @@ import { esc, toNum, fmtValue, fmtCell, fmtPct, fmtNum, safeHex, clip } from "./
 import { r1 } from "./charts/scale.js";
 import { safeName } from "./names.js";
 import { tipAttrs } from "./charts/kit.js";
+import { tr } from "../i18n/core.js";
 
 export const PAGE_SIZE = 25;
 const WORD_CAP = 40;
@@ -34,13 +35,13 @@ export function tableBlock(sec, ctx) {
   const head = cols.map((c) => `<th scope="col" class="${c.align}" aria-sort="none"><button type="button" class="tb-h" data-c="${esc(c.key)}">${esc(c.label)}<i class="so" aria-hidden="true"></i></button></th>`).join("");
   const body = rows.slice(0, PAGE_SIZE).map((r) => `<tr>${cols.map((c) => cellHtml(c, r[c.key])).join("")}</tr>`).join("");
   const shown = Math.min(PAGE_SIZE, rows.length);
-  const trunc = total > rows.length ? ` Showing ${fmtNum(rows.length)} of ${fmtNum(total)} rows from the file.` : "";
+  const trunc = total > rows.length ? ` ${tr("Showing {shown} of {total} rows from the file.", { shown: fmtNum(rows.length), total: fmtNum(total) })}` : "";
   return {
     html:
-      `<div class="tb" data-sp="${ctx.sp}"><div class="tb-bar"><label class="tb-s"><span class="vh">Search rows</span><input class="tb-q" type="search" placeholder="Search rows" autocomplete="off" spellcheck="false"></label>` +
-      `<span class="tb-i" aria-live="polite">Rows 1–${shown} of ${fmtNum(rows.length)}</span><button type="button" class="btn tb-csv">Export CSV</button></div>` +
-      `<div class="tb-w" tabindex="0" role="region" aria-label="${esc(sec.title || "Table")}"><table class="tb-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>` +
-      `<div class="tb-pg"><button type="button" class="btn tb-p" data-d="-1" disabled>Previous</button><span class="tb-pi">Page 1 of ${Math.max(1, Math.ceil(rows.length / PAGE_SIZE))}</span><button type="button" class="btn tb-p" data-d="1"${rows.length <= PAGE_SIZE ? " disabled" : ""}>Next</button></div></div>`,
+      `<div class="tb" data-sp="${ctx.sp}"><div class="tb-bar"><label class="tb-s"><span class="vh">${esc(tr("Search rows"))}</span><input class="tb-q" type="search" placeholder="${esc(tr("Search rows"))}" autocomplete="off" spellcheck="false"></label>` +
+      `<span class="tb-i" aria-live="polite">${esc(tr("Rows {from}–{to} of {n}", { from: 1, to: shown, n: fmtNum(rows.length) }))}</span><button type="button" class="btn tb-csv">${esc(tr("Export CSV"))}</button></div>` +
+      `<div class="tb-w" tabindex="0" role="region" aria-label="${esc(sec.title || tr("Table"))}"><table class="tb-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>` +
+      `<div class="tb-pg"><button type="button" class="btn tb-p" data-d="-1" disabled>${esc(tr("Previous"))}</button><span class="tb-pi">${esc(tr("Page {page} of {pages}", { page: 1, pages: Math.max(1, Math.ceil(rows.length / PAGE_SIZE)) }))}</span><button type="button" class="btn tb-p" data-d="1"${rows.length <= PAGE_SIZE ? " disabled" : ""}>${esc(tr("Next"))}</button></div></div>`,
     note: `${sec.note ? `${sec.note} ` : ""}${trunc}`.trim() || undefined,
   };
 }
@@ -60,7 +61,7 @@ function pairRow(p) {
 function hexBlock(rows) {
   if (!rows.length) return "";
   const lines = rows.map((p) => `<span class="hx-o">${esc(p.k)}</span>  ${esc(clip(p.v, 200))}`).join("\n");
-  return `<div class="hx" tabindex="0" role="region" aria-label="Hex dump"><pre>${lines}</pre></div>`;
+  return `<div class="hx" tabindex="0" role="region" aria-label="${esc(tr("Hex dump"))}"><pre>${lines}</pre></div>`;
 }
 
 export function keyvalueBlock(sec) {
@@ -69,7 +70,7 @@ export function keyvalueBlock(sec) {
   const hex = pairs.filter(isHexRow);
   const rest = pairs.filter((p) => !isHexRow(p));
   const dl = rest.length ? `<dl class="kvl">${rest.map(pairRow).join("")}</dl>` : "";
-  return { html: `${dl}${hexBlock(hex)}`, table: { head: ["Key", "Value"], rows: pairs.map((p) => [String(p.k), String(p.v ?? "\u2014")]) } };
+  return { html: `${dl}${hexBlock(hex)}`, table: { head: [tr("Key"), tr("Value")], rows: pairs.map((p) => [String(p.k), String(p.v ?? "\u2014")]) } };
 }
 
 // ---- swatches ---------------------------------------------------------------------------------
@@ -122,10 +123,16 @@ function swatchTimeline(colors, total) {
     .join("");
 }
 
+/** One end of a named span. The separator is read from the translated "{from} to {to}", so any language splits. */
+function spanEnds(name) {
+  const sep = tr("{from} to {to}", { from: "\u0000", to: "\u0000" }).split("\u0000")[1];
+  return sep ? name.split(sep) : [name];
+}
+
 /** The start and the end of the named span ("0:00 to 0:04" ... "0:56 to 1:00" -> "0:00", "1:00"), or null. */
 function timelineEnds(colors) {
-  const first = colors[0].name.split(" to ")[0];
-  const last = colors[colors.length - 1].name.split(" to ").pop();
+  const first = spanEnds(colors[0].name)[0];
+  const last = spanEnds(colors[colors.length - 1].name).pop();
   return first && last && first !== last ? [first, last] : null;
 }
 
@@ -145,8 +152,8 @@ export function swatchesBlock(sec) {
   const strip = many ? swatchTimeline(colors, total) : swatchStrip(colors, total);
   const style = many ? ' style="gap:1px;height:84px"' : "";
   return {
-    html: `<style>${SW_CSS}</style><div class="sws${many ? " sws-many" : ""}"${style} role="img" aria-label="${esc(sec.title || "Colour swatches")}">${strip}</div>${many ? swatchTicks(colors) : ""}`,
-    table: { head: ["Colour", "Name", "Share"], rows: colors.map((c) => [c.hex.toUpperCase(), c.name || "—", c.share === null ? "—" : fmtPct(c.share / total, 1)]) },
+    html: `<style>${SW_CSS}</style><div class="sws${many ? " sws-many" : ""}"${style} role="img" aria-label="${esc(sec.title || tr("Colour swatches"))}">${strip}</div>${many ? swatchTicks(colors) : ""}`,
+    table: { head: [tr("Colour"), tr("Name"), tr("Share")], rows: colors.map((c) => [c.hex.toUpperCase(), c.name || "—", c.share === null ? "—" : fmtPct(c.share / total, 1)]) },
   };
 }
 
@@ -168,12 +175,12 @@ export function wordsBlock(sec) {
       const t = max === min ? 0.5 : (Math.log(w.count + 1) - min) / (max - min);
       const rank = words.indexOf(w);
       const cls = rank === 0 ? " top" : rank < 3 ? " hi" : "";
-      return `<span class="wd mk${cls}" style="font-size:${r1(0.82 + t * 0.78)}rem;font-weight:${Math.round(400 + t * 300)}" ${tipAttrs(w.word, fmtNum(w.count), null, "occurrences")} tabindex="0">${esc(w.word)}</span>`;
+      return `<span class="wd mk${cls}" style="font-size:${r1(0.82 + t * 0.78)}rem;font-weight:${Math.round(400 + t * 300)}" ${tipAttrs(w.word, fmtNum(w.count), null, tr("occurrences"))} tabindex="0">${esc(w.word)}</span>`;
     })
     .join(" ");
   return {
-    html: `<div class="wds" role="img" aria-label="${esc(sec.title || "Word cloud")}">${spans}</div>`,
-    table: { head: ["Word", "Count"], rows: words.map((w) => [w.word, fmtNum(w.count)]) },
+    html: `<div class="wds" role="img" aria-label="${esc(sec.title || tr("Word cloud"))}">${spans}</div>`,
+    table: { head: [tr("Word"), tr("Count")], rows: words.map((w) => [w.word, fmtNum(w.count)]) },
   };
 }
 
@@ -193,7 +200,7 @@ function paletteHtml(raw) {
     const bar = pct === null ? "" : `<span class="pl-b"><i style="width:${r1(Math.max(pct, 2))}%;background:${c.hex}"></i></span><span class="pl-s">${esc(fmtPct(pct / 100, pct < 10 ? 1 : 0))}</span>`;
     return `<li><i class="pl-c" style="background:${c.hex}"></i><span class="pl-h">${esc(c.hex.toUpperCase())}</span>${bar}</li>`;
   });
-  return `<div class="im-pal"><p class="im-pt">Dominant colours</p><ul class="pl">${rows.join("")}</ul></div>`;
+  return `<div class="im-pal"><p class="im-pt">${esc(tr("Dominant colours"))}</p><ul class="pl">${rows.join("")}</ul></div>`;
 }
 
 export function imageBlock(sec) {
@@ -226,7 +233,7 @@ function treeChildren(kids, v, parentValue, state, depth, unit) {
     }
     inner.push(treeNode(k, v ?? parentValue, state, depth + 1, unit));
   }
-  const more = state.cut > 0 ? `<div class="tr-r leaf more"><span class="tr-n">\u2026 more items not shown</span></div>` : "";
+  const more = state.cut > 0 ? `<div class="tr-r leaf more"><span class="tr-n">${esc(tr("\u2026 more items not shown"))}</span></div>` : "";
   return inner.join("") + more;
 }
 
@@ -248,7 +255,7 @@ export function treeBlock(sec) {
   const state = { count: 0, cut: 0 };
   const total = toNum(root.value) ?? 0;
   const html = treeNode(root, total, state, 0, sec.unit);
-  return { html: `<div class="tr" role="tree">${html}</div>`, note: state.cut ? `Showing the first ${TREE_CAP} nodes; ${state.cut} more are not displayed.` : undefined };
+  return { html: `<div class="tr" role="tree">${html}</div>`, note: state.cut ? tr("Showing the first {cap} nodes; {n} more are not displayed.", { cap: TREE_CAP, n: state.cut }) : undefined };
 }
 
 // ---- callout ----------------------------------------------------------------------------------
@@ -266,7 +273,7 @@ export function calloutBlock(sec) {
   const tone = ["info", "warning", "empty", "fun"].includes(sec.tone) ? sec.tone : "info";
   const head = safeName(sec.headline ?? sec.title ?? "");
   if (!head && !sec.body) return null;
-  const label = tone === "warning" ? `<span class="co-k">Heads up</span>` : "";
+  const label = tone === "warning" ? `<span class="co-k">${esc(tr("Heads up"))}</span>` : "";
   return { html: `<aside class="co co-${tone}">${calloutIcon(tone)}<div class="co-t">${label}<h3 class="co-h">${esc(head)}</h3>${sec.body ? `<p class="co-b">${esc(sec.body)}</p>` : ""}</div></aside>`, bare: true };
 }
 

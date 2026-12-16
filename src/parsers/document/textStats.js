@@ -1,6 +1,7 @@
 // Streaming text accumulator: exact line/char/word counts over the whole input,
 // word frequency and sentence stats over a bounded sample.
 
+import { tr, msg } from "../../i18n/core.js";
 import { WORD_RE, STOP_ALL, isCountableWord, CJK_TEST, CJK_CHAR, MAX_FREQ_WORD } from "./words.js";
 import { MB, histPercentile } from "./util.js";
 import { redactSecrets, mayHaveSecrets } from "./redact.js";
@@ -13,7 +14,7 @@ const LONG_LEN_KEEP = 200000; // exact lengths of lines above LEN_CAP, so percen
 const GIANT_LINE = 2 * MB; // a line this long is counted in pieces
 const GIANT_TOKEN_MAX = 32 * MB; // a single token longer than this is cut anyway
 const PREVIEW = 140;
-const CLASS_NAMES = ["Letters", "Digits", "Whitespace", "Punctuation", "Symbols & other"];
+const CLASS_NAMES = [msg("Letters"), msg("Digits"), msg("Whitespace"), msg("Punctuation"), msg("Symbols & other")];
 const [LETTER, DIGIT, SPACE, PUNCT, OTHER] = [0, 1, 2, 3, 4];
 
 const ASCII_CLASS = (() => {
@@ -252,7 +253,7 @@ function finalize(s) {
     sampledBytes: s.sampledBytes, sampledWords: s.sampledWords, sentences: s.sentences,
     sampled: s.outOfSample,
     freq: s.freq, stopFreq: s.stopFreq, umlauts: s.umlauts, freqCapped: s.freqCapped,
-    classes: CLASS_NAMES.map((label, i) => ({ label, value: s.classes[i] })),
+    classes: CLASS_NAMES.map((label, i) => ({ label: tr(label), value: s.classes[i] })),
     classTotal: totalChars,
     lenHist: s.lenHist, maxLen: s.maxLen, longLines: s.longLines, longest: s.longest,
     medianLen: lengthPercentile(s, 0.5),

@@ -12,6 +12,7 @@ import { scatterChart } from "./charts/scatter.js";
 import { treemapChart } from "./charts/treemap.js";
 import { gaugeChart } from "./charts/gauge.js";
 import { meterStrip } from "./meter.js";
+import { tr } from "../i18n/core.js";
 import { tableBlock, keyvalueBlock, swatchesBlock, wordsBlock, imageBlock, treeBlock, calloutBlock, textBlock } from "./blocks.js";
 
 const SPANS = [3, 4, 6, 8, 12];
@@ -58,17 +59,17 @@ function resizeKind(sec) {
 function safeRender(sec, ctx) {
   try {
     const fn = RENDERERS[sec.type];
-    return fn ? fn(sec, ctx) : { error: `Unsupported section type "${String(sec.type)}"` };
+    return fn ? fn(sec, ctx) : { error: tr("Unsupported section type \"{type}\"", { type: String(sec.type) }) };
   } catch {
-    return { error: "This section could not be drawn" };
+    return { error: tr("This section could not be drawn") };
   }
 }
 
 const LINK_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 014 4l-1 1M9 11.5l-1 1a2.8 2.8 0 01-4-4l1-1"/></svg>';
 
 function head(sec, anchor, hasTable) {
-  const tv = hasTable ? `<button type="button" class="tool tv-btn" aria-pressed="false" title="Show the data behind this chart as a table"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v9H2zM2 7h12M6.5 3.5v9"/></svg><span>Table</span></button>` : "";
-  const link = `<a class="tool anchor" href="#${esc(anchor)}" aria-label="Link to this section">${LINK_ICON}</a>`;
+  const tv = hasTable ? `<button type="button" class="tool tv-btn" aria-pressed="false" title="${esc(tr("Show the data behind this chart as a table"))}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v9H2zM2 7h12M6.5 3.5v9"/></svg><span>${esc(tr("Table"))}</span></button>` : "";
+  const link = `<a class="tool anchor" href="#${esc(anchor)}" aria-label="${esc(tr("Link to this section"))}">${LINK_ICON}</a>`;
   return (
     `<header class="sh"><div class="sh-t"><h3 class="st">${esc(safeName(sec.title ?? ""))}</h3>${sec.subtitle ? `<p class="ss">${esc(sec.subtitle)}</p>` : ""}</div><div class="sh-x">${tv}${link}</div></header>` +
     (sec.insight ? `<p class="si">${esc(sec.insight)}</p>` : "")
@@ -80,9 +81,9 @@ function eyebrow(sec, anchor) {
 }
 
 function emptySection(sec, res, open, anchor) {
-  const msg = res.error || "Nothing to show here yet";
-  const detail = res.error ? undefined : "This section has no data in this file.";
-  return `${open}${head(sec, anchor, false)}<div class="viz">${emptyState(msg, detail)}</div></section>`;
+  const message = res.error || tr("Nothing to show here yet");
+  const detail = res.error ? undefined : tr("This section has no data in this file.");
+  return `${open}${head(sec, anchor, false)}<div class="viz">${emptyState(message, detail)}</div></section>`;
 }
 
 function chartSection(sec, res, open, ctx, width) {
